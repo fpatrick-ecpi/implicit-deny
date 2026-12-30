@@ -48,7 +48,7 @@ pub fn Sound.start() -> Sound needs { Speaker } {
     for i in 0..CUES {
         let id: u32 = 0
         Speaker.buffer(1, mut id)
-        let data = if i < NAV { score(i) } else { effect(i) }
+        let data = clip(i)
         Speaker.upload(id, 0x1101, data.view_of(), (data.len() * 2).to_i32(), RATE.to_i32())
         if Speaker.error() != 0 { return s }
         s.clips.push(id)

@@ -2,6 +2,8 @@ namespace jrpg
 
 // Save files are one line of numbers, starting with a version.
 
+const EXTRA: u64 = CARDS + 11 + TICKETS * 2 + SUPERS + AREAS * 2
+
 priv fn flag(b: bool) -> i64 { if b { 1 } else { 0 } }
 
 pub fn pack(g: Game) -> str {
@@ -23,6 +25,16 @@ pub fn pack(g: Game) -> str {
     n.push(flag(g.beat_doom))
     n.push(flag(g.beat_robbs))
     n.push(g.spencer.to_i64())
+    // Criteria and the work sites, later still.
+    for v in g.cards { n.push(v) }
+    for v in g.slots { n.push(v.to_i64()) }
+    n.push(g.clock.to_i64())
+    n.push(g.site.to_i64())
+    for v in g.closed { n.push(v.to_i64()) }
+    for v in g.boxes { n.push(flag(v)) }
+    for v in g.supers { n.push(flag(v)) }
+    for v in g.favor { n.push(v.to_i64()) }
+    for v in g.chats { n.push(flag(v)) }
     let out = ""
     for v in n { out.push("$v ") }
     out
@@ -43,7 +55,7 @@ pub fn unpack(text: str) -> Option<Game> {
     for i in 0..n.len() { if n[i] < 0 { return .None } }
     let count = n[head].to_u64()
     let end = head + 1 + count * 10
-    if count < 2 || count > 3 || (n.len() != end && n.len() != end + 4) || n[6] > 5 { return .None }
+    if count < 2 || count > 3 || (n.len() != end && n.len() != end + 4 && n.len() != end + 4 + EXTRA) || n[6] > 32 { return .None }
     let g = Game.new(n[9].to_u64())
     g.seed = std.num.clamp(n[9], 1, 2147483646).to_u64()
     g.gold = n[1]
@@ -89,6 +101,26 @@ pub fn unpack(text: str) -> Option<Game> {
         g.beat_doom = n[end + 1] == 1
         g.beat_robbs = n[end + 2] == 1
         g.spencer = n[end + 3].to_u64()
+    }
+    if n.len() == end + 4 + EXTRA {
+        let at = end + 4
+        for i in 0..CARDS { g.cards[i] = n[at + i] }
+        at += CARDS
+        for i in 0..9 {
+            let id = n[at + i].to_u64()
+            if id >= CARDS && id != NO_CARD { return .None }
+            if id < CARDS { if g.cards[id] == 0 { return .None } }
+            g.slots[i] = id
+        }
+        g.clock = n[at + 9].to_u64()
+        g.site = n[at + 10].to_u64()
+        if g.site > AREAS { return .None }
+        at += 11
+        for i in 0..TICKETS { g.closed[i] = std.num.min(n[at + i], 2).to_u64(); g.boxes[i] = n[at + TICKETS + i] == 1 }
+        at += TICKETS * 2
+        for i in 0..SUPERS { g.supers[i] = n[at + i] == 1 }
+        at += SUPERS
+        for i in 0..AREAS { g.favor[i] = std.num.min(n[at + i], 3).to_u64(); g.chats[i] = n[at + AREAS + i] == 1 }
     }
     g.scene = .World
     g.has_save = true

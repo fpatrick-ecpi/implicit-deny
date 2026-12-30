@@ -1,0 +1,213 @@
+namespace jrpg
+
+// The opening story: seven pictures with a few lines each, shown once the
+// player has a name. OK turns the page. Back skips straight to the game.
+
+pub const PAGES: u64 = 7
+
+/// What a page says. `{me}` is the player.
+pub fn page(n: u64, name: str, job: u64) -> str {
+    match n {
+        0 => "Once, the BHA's network was a peaceful place. Every packet had a purpose. Every rule had an owner. Every change had a ticket."
+        1 => "The great firewalls kept it safe with one old law: if no rule allows it, it does not get in. The engineers called it the IMPLICIT DENY."
+        2 => "Then, one Friday at 4:59 PM, somebody was in a hurry. They added one little rule. PERMIT ANY ANY. \"Just for testing,\" they said."
+        3 => "Nobody ever took it out. Alone in the dark, the rule grew teeth. It learned to walk. Soon there were six. They are called JALLENS."
+        4 => "Every Jallen holds the door open for every horror on the internet. The printers joined them first. The printers had been waiting."
+        5 => "Now the phones never stop. But the dashboard is green, so Leadership says that everything is fine. Please stop calling."
+        _ => "Only one person still reads the firewall logs: $name, ${job_name(job)}. Find the six Jallens. Close their rules. Your shift starts now."
+    }
+}
+
+/// Start the story, with the first conversation of the game waiting behind it.
+pub fn Game.open_story(mut g: Game) {
+    g.scene = .Story
+    g.cursor = 0
+    g.typed = 0
+    g.fade = 30
+}
+
+pub fn Game.story_text(g: Game) -> str { page(g.cursor, g.name, g.job) }
+
+pub fn Game.story_press(mut g: Game, b: Button) {
+    if b == .Left && g.cursor > 0 { g.cursor -= 1; g.typed = 0; g.fade = 14 }
+    if b == .Ok || b == .Right {
+        if g.typed < g.story_text().len() { g.typed = g.story_text().len(); return }
+        g.cursor += 1
+        g.typed = 0
+        g.fade = 14
+    }
+    if b == .Back || g.cursor >= PAGES {
+        g.cursor = 0
+        g.typed = 0
+        g.fade = 30
+        g.banner = 150
+        g.scene = .Talk
+    }
+}
+
+// ---- Pictures
+
+/// A dark room, for the pages where things go wrong.
+priv fn gloom(mut c: Canvas, top: u32, low: u32) {
+    for y in 0i64..208 { c.fill(0, y, 320, 1, mix(top, low, (std.num.min(y, 150) * 256 / 150).to_u32())) }
+}
+
+priv fn packet(mut c: Canvas, x: i64, y: i64, color: u32) {
+    c.tint(x - 2, y - 2, 14, 11, color, 60)
+    c.fill(x, y, 10, 7, 0x0b0d22)
+    c.fill(x + 1, y + 1, 8, 5, color)
+    c.fill(x + 4, y + 3, 2, 1, 0x0b0d22)
+}
+
+/// Healthy buildings trading healthy packets.
+priv fn peace(g: Game, mut c: Canvas) {
+    twilight(g, mut c)
+    let t = g.time.to_i64()
+    c.fill(24, 126, 272, 2, 0x3a9a5a)
+    for i in 0..5i64 {
+        let x = 16 + i * 66
+        c.fill(x, 104, 24, 34, 0x0b0d22)
+        c.fill(x + 1, 105, 22, 32, 0x2a3558)
+        for r in 0..4i64 {
+            c.fill(x + 3, 108 + r * 7, 18, 5, 0x18203a)
+            c.fill(x + 5, 110 + r * 7, 2, 1, if (t / 20 + r + i) % 4 == 0 { 0xffe070 } else { 0x7ee89a })
+            c.fill(x + 9, 110 + r * 7, 10, 1, 0x46588a)
+        }
+    }
+    for i in 0..4i64 { packet(mut c, 41 + i * 66 + (t / 2 + i * 9) % 30, 123, 0x7ee89a) }
+}
+
+/// The wall. Green goes through, red goes home.
+priv fn wall(g: Game, mut c: Canvas) {
+    gloom(mut c, 0x141a3a, 0x2a3a6a)
+    let t = g.time.to_i64()
+    for r in 0..14i64 {
+        for k in 0..4i64 {
+            let x = 128 + k * 18 - (r % 2) * 9
+            let from = std.num.max(x, 128)
+            let to = std.num.min(x + 17, 192)
+            if to > from { c.fill(from, 4 + r * 10, to - from, 9, if (r * 3 + k) % 4 == 0 { 0xd0603c } else { 0xb84a36 }); c.fill(from, 4 + r * 10, to - from, 1, 0xf08a5a) }
+        }
+    }
+    c.fill(126, 0, 2, 142, 0xffd24a)
+    c.fill(192, 0, 2, 142, 0xffd24a)
+    // The one gate, for traffic with a ticket.
+    c.fill(128, 98, 64, 17, 0x0b1a1a)
+    c.fill(128, 97, 64, 1, 0x7ee89a)
+    c.fill(128, 115, 64, 1, 0x7ee89a)
+    for i in 0..3i64 { packet(mut c, (t * 2 + i * 110) % 330 - 10, 103, 0x7ee89a) }
+    c.fill(133, 44, 54, 25, 0x0b0d22)
+    c.fill(134, 45, 52, 23, 0x6a1a24)
+    big_text(mut c, 160, 50, "DENY", 2)
+    for i in 0..3i64 {
+        // In at speed, then off the bricks and down.
+        let p = (t + i * 37) % 110
+        let y = 18 + i * 28
+        if p < 55 { packet(mut c, p * 2 + 4, y, 0xff5a4a) } else { packet(mut c, 114 - (p - 55) * 2, y + (p - 55) * (p - 55) / 60, 0xff5a4a) }
+        if p >= 53 && p < 62 { c.fill(121, y - 4, 2, 14, 0xffffff); c.fill(117, y + 2, 6, 2, 0xffe070) }
+    }
+}
+
+/// The worst afternoon in networking.
+priv fn friday(g: Game, mut c: Canvas) {
+    gloom(mut c, 0x1c1420, 0x3a2030)
+    let t = g.typed.to_i64()
+    c.fill(40, 10, 240, 122, 0x0b0d22)
+    c.fill(42, 12, 236, 118, 0x5a6078)
+    c.fill(46, 16, 228, 106, 0x06140e)
+    c.fill(140, 132, 40, 8, 0x3a3e50)
+    c.fill(262, 125, 6, 2, 0x7ee89a)
+    let _ = c.text(54, 22, "fw-core-01", 0x3a9a5a)
+    c.text_right(266, 22, "FRI  4:59 PM", 0xffb030)
+    let _ = c.text(54, 38, "# configure", 0x7ee89a)
+    let _ = c.text(54, 50, "# add rule 1  // just for testing", 0x7ee89a)
+    let rule = "PERMIT ANY ANY"
+    let shown = std.num.min(std.num.max(t - 40, 0) / 6, rule.len().to_i64()).to_u64()
+    if shown > 0 { big_text(mut c, 160, 72, rule[0..shown].clone(), 2) }
+    if shown == rule.len() {
+        let _ = c.text(54, 104, "# save and go home", 0x7ee89a)
+        if t / 20 % 2 == 0 { c.tint(46, 66, 228, 28, 0xff3020, 60) }
+    } else if t / 12 % 2 == 0 { c.fill(54, 104, 6, 8, 0x7ee89a) }
+}
+
+/// The first one, and then the rest.
+priv fn brothers(g: Game, mut c: Canvas) {
+    gloom(mut c, 0x08060f, 0x3a1020)
+    let t = g.typed.to_i64()
+    let art = foe_art(JALLEN)
+    let wide = art[0].len().to_i64() * 4
+    for i in 0..6i64 {
+        // The first is alone for a while. Then the rest open their eyes.
+        let due = if i == 2 { 10 } else { 70 + ((i + 3) % 6) * 14 }
+        if t < due { continue }
+        let hop = if (t / 14 + i) % 4 == 0 { 3 } else { 0 }
+        let x = 26 + i * 53 - wide / 2
+        let y = 124 - art.len().to_i64() * 2 - (i % 2) * 24 - hop
+        c.tint(x, 124 - (i % 2) * 24, wide, 5, 0x000000, 130)
+        c.sprite(art, x, y, Stamp { half: true, scale: 2, wash: 0x08060f, wash_t: std.num.max(0, 200 - (t - due) * 5).to_u32() })
+    }
+}
+
+/// Somebody is holding the door.
+priv fn door(g: Game, mut c: Canvas) {
+    gloom(mut c, 0x100c24, 0x2a2040)
+    let t = g.time.to_i64()
+    for i in 0..10i64 { c.tint(236 - i * 24, 104 + i * 2, 24, 34 - i * 2, 0xff7040, (90 - i * 9).to_u32()) }
+    c.fill(232, 14, 66, 116, 0x0b0d22)
+    c.fill(236, 18, 58, 112, 0xffb060)
+    c.fill(244, 26, 42, 104, 0xffe0a0)
+    let _ = c.text(249, 5, "INTERNET", 0xffb060)
+    // Everybody comes in. Nobody wipes their feet.
+    for i in 0..6i64 {
+        let art = foe_art((i % 6).to_u64())
+        let x = 262 - (t / 2 + i * 54) % 324
+        let hop = if (t / 10 + i) % 3 == 0 { 3 } else { 0 }
+        if x > -40 { c.sprite(art, x, 132 - art.len().to_i64() - hop, Stamp { half: true }) }
+    }
+    let art = foe_art(JALLEN)
+    c.sprite(art, 296 - art[0].len().to_i64(), 134 - art.len().to_i64(), Stamp { half: true })
+}
+
+/// All systems green.
+priv fn dashboard(g: Game, mut c: Canvas) {
+    gloom(mut c, 0x241420, 0x6a2418)
+    let t = g.time.to_i64()
+    c.fill(62, 8, 196, 92, 0x0b0d22)
+    c.fill(64, 10, 192, 88, 0x8a94ac)
+    c.fill(68, 14, 184, 80, 0x0c2418)
+    c.text_mid(20, "ALL SYSTEMS GREEN", 0x7ee89a)
+    for i in 0..12i64 { let h = 26 + (i * 7) % 11; c.fill(76 + i * 14, 88 - h, 10, h, 0x3a9a5a); c.fill(76 + i * 14, 88 - h, 10, 2, 0x7ee89a) }
+    c.fill(150, 100, 20, 34, 0x3a3e50)
+    // The rest of the room.
+    for i in 0..40i64 {
+        if i > 16 && i < 23 { continue }
+        let h = 12 + speck(i, 5, 22) + (t / 5 + i * 7) % 9
+        c.fill(i * 8, 142 - h, 8, h, 0xe0502c)
+        c.fill(i * 8 + 1, 142 - h * 2 / 3, 6, h * 2 / 3, 0xffa030)
+        c.fill(i * 8 + 2, 142 - h / 3, 4, h / 3, 0xffe9a0)
+    }
+    for i in 0..3i64 {
+        if (t / 8 + i) % 3 > 0 { let _ = c.text(if i == 1 { 276 } else { 18 }, 50 + i * 18, "RING!", 0xffe070) }
+    }
+}
+
+/// Us.
+priv fn monday(g: Game, mut c: Canvas) {
+    twilight(g, mut c)
+    big_text(mut c, 160, 12, "MONDAY, 9 AM", 2)
+    c.tint(112, 122, 96, 8, 0x05060f, 130)
+    c.sprite(person_front(), 136, 60, Stamp { look: 0, half: true, scale: 4 })
+}
+
+pub fn draw_story(g: Game, mut c: Canvas) {
+    match g.cursor {
+        0 => peace(g, mut c), 1 => wall(g, mut c), 2 => friday(g, mut c), 3 => brothers(g, mut c)
+        4 => door(g, mut c), 5 => dashboard(g, mut c), _ => monday(g, mut c)
+    }
+    c.fill(0, 142, 320, 66, 0x0b0d22)
+    c.window(8, 144, 304, 46)
+    draw_wrapped(mut c, 18, 150, 284, g.story_text(), g.typed)
+    let _ = c.text(12, 195, "${ok_key(g)}  Next", if g.typed >= g.story_text().len() && g.time / 20 % 2 == 0 { GOLD } else { 0xd3badb })
+    c.text_right(308, 195, if g.touch { "Back  Skip story" } else { "X  Skip story" }, 0xd3badb)
+    for i in 0..PAGES { c.fill(136 + i.to_i64() * 7, 198, 4, 4, if i == g.cursor { GOLD } else { 0x46588a }) }
+}

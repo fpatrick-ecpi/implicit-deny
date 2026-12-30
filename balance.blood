@@ -1,16 +1,23 @@
 namespace jrpg.balance
 
 // Developer tool. `blood run --release jrpg.balance.main` lets a careful bot and a
-// lazy one play whole games, and reports how hard they found it.
+// lazy one play whole games at a person's pace, and reports how hard and how long
+// they found it. Give it a number from 0 to 3 to play only that role.
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let only: i64 = -1
+    if args.len() > 0 { if (try std.num.parse_i64(args[args.len() - 1])).ok() is .Some(v) { only = v } }
     for n in 0..16 {
         let g = jrpg.Game.new((n / 8 + 1) * 7919)
         g.job = n / 2 % jrpg.JOBS
-        let t = jrpg.bot.Tally { lazy: n % 2 == 1 }
-        while t.ticks < 250000 && g.scene != .Ending { jrpg.bot.drive(mut g, mut t) }
+        if only >= 0 && only != g.job.to_i64() { continue }
+        let t = jrpg.bot.Tally { lazy: n % 2 == 1, human: true }
+        while t.ticks < 2400000 && g.scene != .Ending { jrpg.bot.drive(mut g, mut t) }
         let who = if t.lazy { "lazy   " } else { "careful" }
-        let done = if g.scene == .Ending { "finished" } else { "STUCK map ${g.map} at ${g.x},${g.y}, ${g.jallens_left()} left, scene World: ${g.scene == .World}, levels ${g.party[0].lv}, party ${g.party.len()}, budget ${g.gold}, quiz ${g.quiz}" }
-        std.sys.Stdio.write_out("${jrpg.job_name(g.job)}, $who $done, ${t.ticks / 3600} min, ${t.battles} random battles, ${t.defeats} defeats, boss at level ${t.king_level} in ${t.king_rounds} rounds, ${t.king_tries} tries\n")?
+        let done = if g.scene == .Ending { "finished" } else { "STUCK map ${g.map} at ${g.x},${g.y}, site ${g.site}, ${g.jallens_left()} Jallens left, in talk: ${g.scene == .Talk}, in fight: ${g.scene == .Battle}, level ${g.party[0].lv}, budget ${g.gold}" }
+        let path = ""
+        for m in t.marks { path.push(" ${m.0 / 3600}m/L${m.1}") }
+        std.sys.Stdio.write_out("${jrpg.job_name(g.job)}, $who $done, ${t.ticks / 3600} min, ${t.steps} steps, ${t.words} words, ${t.battles} random fights, ${t.defeats} defeats, last boss at level ${t.king_level} in ${t.king_rounds} rounds, ${t.king_tries} tries, budget ${g.gold}, coffee ${g.items[0]};$path\n")?
     }
 }

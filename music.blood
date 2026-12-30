@@ -14,14 +14,17 @@ pub const FURY: u64 = 7
 
 pub fn theme(g: Game) -> u64 {
     if g.scene == .Title { return TITLE }
+    // The story turns when the rule goes in, and turns back when somebody shows up.
+    if g.scene == .Story { return if g.cursor < 2 || g.cursor + 1 == PAGES { TITLE } else { DEEP } }
     if g.scene == .Ending || g.won { return DAWN }
     if g.scene == .Battle {
-        if g.battle.foes.len() > 0 && g.battle.foes[0].kind >= SOLUTION { return THRONE }
+        if g.battle.foes.len() > 0 && g.battle.foes[0].kind != KING && is_big(g.battle.foes[0].kind) { return THRONE }
         if g.battle.boss { return if g.battle.enraged { FURY } else { THRONE } }
         return FIGHT
     }
     if g.map == HQ { return TITLE }
     if g.map == LAIR || g.map == HEAVEN { return DAWN }
+    if g.map >= SITE_MAP { return match g.floor() / 3 { 0 | 2 | 8 => DEEP, 1 | 3 => OFFICE, 4 => FROZEN, 5 => STATELY, 7 => DAWN, _ => OFFICE } }
     1 + g.map
 }
 
@@ -44,6 +47,12 @@ priv fn chart(id: u64) -> Tune {
             line: [62,0,65,0,69,70,69,0, 58,0,0,65,0,62,0,0, 67,0,70,69,0,67,62,0, 64,0,61,0,57,0,0,61] }
         6 => Tune { bpm: 92, roots: [50,55,50,45,147,55,45,50],
             line: [69,0,74,0,78,0,81,0, 79,0,74,0,71,0,0,0, 78,76,74,0,69,0,66,0, 64,0,69,0,73,0,0,0] }
+        23 => Tune { bpm: 112, roots: [48,157,50,55,48,45,150,55],
+            line: [64,0,67,0,72,0,71,67, 69,0,0,72,0,69,0,0, 65,0,69,0,74,0,72,69, 71,0,0,67,0,62,0,0] }
+        24 => Tune { bpm: 80, roots: [152,48,55,50,152,45,48,47],
+            line: [76,0,0,83,0,0,79,0, 0,0,76,0,72,0,0,0, 74,0,0,79,0,0,83,0, 0,0,81,0,78,0,0,0] }
+        25 => Tune { bpm: 96, roots: [143,51,46,50,143,48,51,50],
+            line: [67,0,70,0,74,0,75,74, 0,0,70,0,67,0,0,0, 65,0,70,0,74,77,75,0, 74,0,72,0,66,0,0,0] }
         _ => Tune { bpm: 168, roots: [138,39,138,45,46,143,39,45],
             line: [74,69,65,62,0,69,74,77, 75,0,70,67,63,0,67,70, 74,0,77,81,82,81,77,74, 73,69,64,61,57,0,69,73] }
     }
@@ -132,7 +141,14 @@ pub const DEFEAT: u64 = 19
 pub const LOOT: u64 = 20
 pub const ENCOUNTER: u64 = 21
 pub const FOE_HIT: u64 = 22
-pub const CUES: u64 = 23
+// More places to be, added after the effects so the numbers above stay put.
+pub const OFFICE: u64 = 23
+pub const FROZEN: u64 = 24
+pub const STATELY: u64 = 25
+pub const CUES: u64 = 26
+
+/// Any sound by number.
+pub fn clip(id: u64) -> Vec<i16> { if id < NAV || id >= OFFICE { score(id) } else { effect(id) } }
 
 pub fn effect(id: u64) -> Vec<i16> {
     let notes: Vec<u64> = match id {
@@ -161,11 +177,11 @@ pub fn press_cue(mut g: Game, b: Button) -> u64 {
     let party = g.party.len()
     let (tx, ty) = neighbour(g.x, g.y, g.face)
     let chest: Option<u64> = if b == .Ok && before == .World { g.chest_at(tx, ty) } else { .None }
-    let fresh = if chest is .Some(i) { !g.opened[i] } else { false }
+    let fresh = if chest is .Some(i) { !g.chest_open(i) } else { false }
     g.press(b)
     if g.party.len() > party || gold != g.gold || (fresh && g.scene == .Talk) || g.want_save { LOOT }
     else if b == .Back { CANCEL }
     else if b == .Ok { OK }
-    else if before is .Menu | .Shop | .Battle | .Create | .Quiz || (before == .Title && g.has_save) { NAV }
+    else if before is .Menu | .Cards | .Shop | .Battle | .Create | .Quiz || (before == .Title && g.has_save) { NAV }
     else { 255 }
 }

@@ -39,6 +39,9 @@ pub const SOLUTION: u64 = 8
 pub const ROBBS: u64 = 9
 pub const JALLENS: u64 = 6
 
+/// Bosses, who are harder to bore and get a big move every third round.
+pub fn is_big(kind: u64) -> bool { kind == KING || kind == SOLUTION || kind == ROBBS || (kind >= 22 && kind <= 42) || (kind >= 47 && kind <= 49) || (kind >= 52 && kind <= 54) }
+
 pub fn foe_name(kind: u64) -> str {
     match kind {
         0 => "Rogue Printer"
@@ -50,12 +53,60 @@ pub fn foe_name(kind: u64) -> str {
         6 => "Jallen"
         8 => "The Solution"
         9 => "Jon Robsalot"
+        10 => "Cable Rat"
+        11 => "Leaky Pipe"
+        12 => "Paper Jam"
+        13 => "Toner Bat"
+        14 => "Fax Spirit"
+        15 => "COBOL Mummy"
+        16 => "Calendar Invite"
+        17 => "Slide Deck Golem"
+        18 => "Lag Yeti"
+        19 => "Packet Gremlin"
+        20 => "Shredder Hound"
+        21 => "Golden Phish"
+        22 => "Cablzilla"
+        23 => "Grand Inkquisitor"
+        24 => "The Mainframe"
+        25 => "The All-Hands"
+        26 => "Big Latency"
+        27 => "The Rubber Stamp"
+        28 => "Chief of Staff"
+        29 => "Shift Lead Gnawson"
+        30 => "Foreman Drip"
+        31 => "Manager Misfeed"
+        32 => "Count Cyan"
+        33 => "Fax Machina"
+        34 => "Pharaoh Fortran"
+        35 => "The Recurring Invite"
+        36 => "Lord of the Slides"
+        37 => "Yeti Team Lead"
+        38 => "Gremlin First Class"
+        39 => "Shredder Prime"
+        40 => "Phish Executive"
+        41 => "VP of Synergy"
+        42 => "VP of Optics"
+        43 => "Buzzword Bee"
+        44 => "Yes-Man"
+        45 => "Zombie Instance"
+        46 => "Open Bucket"
+        47 => "The Monthly Bill"
+        50 => "Blade Runner"
+        51 => "Dust Bunny"
+        52 => "Rackzilla"
+        53 => "Blade Runner 2.0"
+        54 => "Duke of Dust"
+        48 => "Zombie Zero"
+        49 => "Bucket Baron"
         _ => "BHA Leadership"
     }
 }
 
 /// What each monster is doing when it hits you.
 pub fn foe_move(kind: u64, n: u64) -> str {
+    // Supervisors do what their people do, but louder.
+    if kind >= 29 && kind <= 40 { return foe_move(kind - 19, n) }
+    if kind == 48 || kind == 49 || kind > 52 { return foe_move(kind - 3, n) }
     match kind {
         0 => if n == 0 { "PC LOAD LETTER!" } else { "It prints 400 blank pages at you!" }
         1 => if n == 0 { "It sends your password in cleartext!" } else { "Boo! Port 23 is open!" }
@@ -66,6 +117,35 @@ pub fn foe_move(kind: u64, n: u64) -> str {
         6 => if n == 0 { "It's only temporary! (Since 2009.)" } else { "Source any! Destination any! Regret any!" }
         8 => if n == 0 { "Now it also needs to be blockchain!" } else { "It has nine dashboards! None of them load!" }
         9 => if n == 0 { "He robs you of two switches and a headcount!" } else { "Your team is MY team now! See the org chart!" }
+        10 => if n == 0 { "It chewed through the uplink!" } else { "It nests in your patch panel!" }
+        11 => if n == 0 { "It drips on the core switch!" } else { "The leak is now a feature!" }
+        12 => if n == 0 { "Open tray 2. There is no tray 2!" } else { "It folds you into an accordion!" }
+        13 => if n == 0 { "It flaps. Your shirt is ruined forever!" } else { "Everything goes black! And magenta!" }
+        14 => if n == 0 { "SKREEEEE-bing-bong-KSSSHHH!" } else { "It sends a cover page. Then another!" }
+        15 => if n == 0 { "It has no documentation! Only curses!" } else { "PERFORM DOOM UNTIL YOU-DROP!" }
+        16 => if n == 0 { "You've been added as 'optional'!" } else { "It repeats every weekday until 2041!" }
+        17 => if n == 0 { "Next slide, please! NEXT SLIDE!" } else { "It reads every word aloud!" }
+        18 => if n == 0 { "It swings... and lands it a second later!" } else { "It buffers. Menacingly!" }
+        19 => if n == 0 { "It fragments your packets!" } else { "It delivers them out of order!" }
+        20 => if n == 0 { "It ate the evidence! And your sleeve!" } else { "Cross-cut! Confidential!" }
+        21 => if n == 0 { "Dear Valued Friend, you have WON!" } else { "Your account is locked! Click its teeth!" }
+        22 => if n == 0 { "It trips you with something from 1994!" } else { "It wraps you in unlabeled gray!" }
+        23 => if n == 0 { "PC LOAD HERESY!" } else { "It charges you for color!" }
+        24 => if n == 0 { "ABEND! ABEND! ABEND!" } else { "It drops a tape reel on your foot!" }
+        25 => if n == 0 { "Quick icebreaker! It BREAKS you!" } else { "Forty handshakes at once!" }
+        26 => if n == 0 { "The hit from three turns ago arrives!" } else { "It is... still... attacking!" }
+        27 => if n == 0 { "THUMP! You have been APPROVED!" } else { "Signed! Sealed! Flattened!" }
+        28 => if n == 0 { "Your meeting is CANCELLED! So are you!" } else { "They're in a call. You're in PAIN!" }
+        41 => if n == 0 { "It LEVERAGES you against a wall!" } else { "Two heads are better than one! BONK!" }
+        42 => if n == 0 { "It turns the slide. It turns the KNIFE!" } else { "From this angle, you've already lost!" }
+        45 => if n == 0 { "It's been running since the demo!" } else { "It bills you by the second! OW!" }
+        46 => if n == 0 { "It spills your payroll everywhere!" } else { "Anyone can read it! And hit you!" }
+        50 => if n == 0 { "It hot-swaps your kneecaps!" } else { "It runs. It's a blade. OW!" }
+        51 => if n == 0 { "It clogs your intake! COUGH!" } else { "It multiplies! In your LUNGS!" }
+        52 => if n == 0 { "It vents hot air! ALL of it!" } else { "It swings a power cable! ZZZAP!" }
+        47 => if n == 0 { "It adds a fee! For the fee!" } else { "It ITEMIZES you!" }
+        43 => if n == 0 { "Bzzz! Paradigm! BZZZZ! Holistic!" } else { "It stings you with a deliverable!" }
+        44 => if n == 0 { "Yes! YES! Great idea! It hits you!" } else { "It agrees with everything but you!" }
         _ => if n == 0 { "Can we get that in a slide?" } else { "Let's circle back. Into your face." }
     }
 }
@@ -75,14 +155,66 @@ pub fn make_foe(kind: u64) -> Foe {
         0 => foe(kind, 20, 9, 3, 4, 9, 9, .Fire)
         1 => foe(kind, 16, 10, 2, 11, 9, 8, .Thunder)
         2 => foe(kind, 26, 11, 4, 5, 12, 12, .Fire)
-        3 => foe(kind, 44, 17, 8, 6, 24, 20, .Holy)
-        4 => foe(kind, 34, 18, 5, 13, 22, 17, .Ice)
-        5 => foe(kind, 38, 16, 6, 9, 23, 18, .Fire)
+        3 => wild(kind, 15, .Holy)
+        4 => wild(kind, 14, .Ice)
+        5 => wild(kind, 14, .Fire)
         6 => foe(kind, 100, 13, 5, 7, 26, 40, .Holy)
-        8 => foe(kind, 300, 15, 5, 6, 60, 80, .Fire)
-        9 => foe(kind, 850, 23, 9, 10, 120, 200, .Thunder)
-        _ => foe(kind, 1700, 28, 11, 11, 300, 500, .Holy)
+        8 => grand(kind, 14, .Fire)
+        9 => grand(kind, 30, .Thunder)
+        10 => wild(kind, 7, .Thunder)
+        11 => wild(kind, 7, .Ice)
+        12 => wild(kind, 9, .Fire)
+        13 => wild(kind, 9, .Holy)
+        14 => wild(kind, 11, .Thunder)
+        15 => wild(kind, 11, .Fire)
+        16 => wild(kind, 15, .Fire)
+        17 => wild(kind, 15, .Ice)
+        18 => wild(kind, 17, .Fire)
+        19 => wild(kind, 17, .Thunder)
+        20 => wild(kind, 25, .Ice)
+        21 => wild(kind, 25, .Thunder)
+        45 => wild(kind, 20, .Fire)
+        46 => wild(kind, 20, .Thunder)
+        47 => grand(kind, 23, .Ice)
+        50 => wild(kind, 22, .Thunder)
+        51 => wild(kind, 22, .Fire)
+        52 => grand(kind, 26, .Ice)
+        48 | 49 | 53 | 54 => boss_of(kind)
+        22 => grand(kind, 9, .Fire)
+        23 => grand(kind, 12, .Ice)
+        24 => grand(kind, 14, .Thunder)
+        25 => grand(kind, 18, .Thunder)
+        26 => grand(kind, 21, .Fire)
+        27 => grand(kind, 28, .Holy)
+        28 => grand(kind, 32, .Holy)
+        43 => wild(kind, 29, .Fire)
+        44 => wild(kind, 29, .Thunder)
+        k if k >= 29 && k <= 42 => boss_of(kind)
+        _ => foe(kind, 37000, 126, 26, 30, 300, 500, .Holy)
     }
+}
+
+/// An ordinary monster built for a team of level `lv`.
+priv fn wild(kind: u64, lv: i64, weak: Element) -> Foe {
+    foe(kind, 4 + 9 * lv + lv * lv / 2, lv * 47 / 20 + 13, 3 + lv * 9 / 10, 5 + lv, lv * lv * 11 / 50 + 4, lv * 3 / 2, weak)
+}
+
+/// A supervisor: one of the locals, promoted well past its ability.
+priv fn boss_of(kind: u64) -> Foe {
+    let f = make_foe(if kind >= 48 { kind - 3 } else { locals((kind - SUPER) / 2) + (kind - SUPER) % 2 })
+    let lv = f.spd - 5
+    f.kind = kind
+    f.max_hp = 11 * lv * lv + 80 * lv
+    f.hp = f.max_hp
+    f.atk = f.atk * 23 / 20
+    f.xp = lv * lv * 3 / 2
+    f.gold = lv * 8
+    f
+}
+
+/// And a boss.
+priv fn grand(kind: u64, lv: i64, weak: Element) -> Foe {
+    foe(kind, 26 * lv * lv + 130 * lv, lv * 34 / 10 + 18, 2 + lv * 9 / 10, 3 + lv, lv * lv * 5 / 2, lv * 14, weak)
 }
 
 /// Each Jallen is a little nastier than the last.
@@ -93,6 +225,16 @@ pub fn make_jallen(i: u64) -> Foe {
     f.hp = f.max_hp
     f.atk += n
     f.xp += n * 7
+    if i >= 3 {
+        // The ones in the Core have had longer to grow.
+        f.max_hp = 1400 + (n - 3) * 350
+        f.hp = f.max_hp
+        f.atk = 45 + n
+        f.def = 13
+        f.spd = 14
+        f.xp = 260 + n * 30
+        f.gold = 120
+    }
     f
 }
 
@@ -113,7 +255,7 @@ priv fn foe(kind: u64, hp: i64, atk: i64, def: i64, spd: i64, xp: i64, gold: i64
 }
 
 /// A rank for each level, because of course there is one.
-pub fn grade(lv: i64) -> str { if lv > 11 { "SES" } else { "GS-${lv + 4}" } }
+pub fn grade(lv: i64) -> str { if lv > 11 { "SES ${lv - 11}" } else { "GS-${lv + 4}" } }
 
 pub const FIREWALL: u64 = 0
 pub const WAN: u64 = 1
@@ -232,7 +374,9 @@ pub fn skill_name(id: u64) -> str {
         5 => "Reimage All", 6 => "Reboot", 7 => "STIG Smite", 8 => "Pizza Party"
         9 => "Implicit Deny", 10 => "Long Haul", 11 => "BGP Stampede", 12 => "Fiber Backhoe"
         13 => "Cron Bolt", 14 => "For Loop", 15 => "Push to Prod"
-        16 => "Switch Kick", 17 => "Troubleshoot", 18 => "Layer 1 Palm", _ => "Factory Reset"
+        16 => "Switch Kick", 17 => "Troubleshoot", 18 => "Layer 1 Palm"
+        20 => "Geo-Block", 21 => "Deny Any Any", 22 => "Route Poison", 23 => "Sea Cable", 24 => "Terraform", 25 => "Drop Table"
+        26 => "Cable Rodeo", 27 => "Power Cycle", 28 => "Deep Freeze", 29 => "rm -rf", 30 => "Full Audit", 31 => "Paid Leave", _ => "Factory Reset"
     }
 }
 
@@ -257,15 +401,27 @@ pub fn skill(id: u64) -> Skill {
         16 => Skill { cost: 3, power: 27, magic: false, element: .None, aim: .OneFoe, level: 1 }
         17 => Skill { cost: 4, power: 26, magic: true, element: .None, aim: .OneAlly, level: 1 }
         18 => Skill { cost: 5, power: 27, magic: false, element: .Holy, aim: .OneFoe, level: 3 }
+        20 => Skill { cost: 9, power: 25, magic: false, element: .Ice, aim: .AllFoes, level: 11 }
+        21 => Skill { cost: 14, power: 58, magic: false, element: .Holy, aim: .OneFoe, level: 18 }
+        22 => Skill { cost: 9, power: 26, magic: false, element: .Fire, aim: .AllFoes, level: 11 }
+        23 => Skill { cost: 14, power: 58, magic: false, element: .Thunder, aim: .OneFoe, level: 18 }
+        24 => Skill { cost: 10, power: 44, magic: true, element: .Fire, aim: .OneFoe, level: 11 }
+        25 => Skill { cost: 20, power: 48, magic: true, element: .Thunder, aim: .AllFoes, level: 18 }
+        26 => Skill { cost: 9, power: 24, magic: false, element: .Thunder, aim: .AllFoes, level: 11 }
+        27 => Skill { cost: 14, power: 58, magic: false, element: .Holy, aim: .OneFoe, level: 18 }
+        28 => Skill { cost: 15, power: 38, magic: true, element: .Ice, aim: .AllFoes, level: 11 }
+        29 => Skill { cost: 18, power: 62, magic: true, element: .Dark, aim: .OneFoe, level: 18 }
+        30 => Skill { cost: 12, power: 30, magic: true, element: .Holy, aim: .AllFoes, level: 11 }
+        31 => Skill { cost: 18, power: 42, magic: true, element: .None, aim: .AllAllies, level: 18 }
         _ => Skill { cost: 10, power: 22, magic: true, element: .None, aim: .AllAllies, level: 5 }
     }
 }
 
 pub fn skills_of(h: Hero) -> Vec<u64> {
     let ids: Vec<u64> = match h.kind {
-        0 => match h.job { 0 => [0, 1, 9], 1 => [10, 11, 12], 2 => [13, 14, 15], _ => [16, 17, 18, 19] }
-        1 => [2, 3, 4, 5]
-        _ => [6, 7, 8]
+        0 => match h.job { 0 => [0, 1, 9, 20, 21], 1 => [10, 11, 12, 22, 23], 2 => [13, 14, 15, 24, 25], _ => [16, 17, 18, 19, 26, 27] }
+        1 => [2, 3, 4, 5, 28, 29]
+        _ => [6, 7, 8, 30, 31]
     }
     let out: Vec<u64> = []
     for id in ids {
@@ -282,10 +438,22 @@ pub fn item_name(id: u64) -> str {
     match id { 0 => "Coffee", 1 => "Energy Drink", 2 => "CAC Reset", 3 => "Good Crimpers", _ => "Anti-Static Vests" }
 }
 
+/// Supply restocks every other site: four grades of gear.
+pub fn gear_name(id: u64, tier: u64) -> str {
+    if id == 3 { return match tier { 0 => "Good Crimpers", 1 => "Better Crimpers", 2 => "Titanium Crimpers", _ => "Crimpers of Legend" } }
+    match tier { 0 => "Anti-Static Vests", 1 => "Fleece Vests", 2 => "Kevlar Fleeces", _ => "Vests of Legend" }
+}
+
+/// What gear adds: attack, magic, defence.
+pub fn gear_gain(tier: u64) -> (i64, i64, i64) { match tier { 0 => (6, 4, 6), 1 => (8, 7, 8), 2 => (11, 10, 11), _ => (15, 14, 15) } }
+
+/// The supervisors, who glow with authority.
+pub fn is_super(kind: u64) -> bool { (kind >= SUPER && kind < 43) || kind is 48 | 49 | 53 | 54 }
+
 pub fn item_help(id: u64) -> str {
     match id {
-        0 => "Restores 50 HP. Tastes like the pot from Tuesday."
-        1 => "Restores 20 bandwidth (BW). Your heart hums."
+        0 => "Heals a third of your HP, or 50. Tastes like Tuesday."
+        1 => "A quarter of your BW (at least 20). Heart hums."
         2 => "Revives a locked-out coworker. Only took 3 hours."
         3 => "Whole team: ATK +6, MAG +4. Click. Nice."
         _ => "Whole team: DEF +6. Not stylish. Very grounded."
@@ -306,6 +474,7 @@ pub const LAIR: u64 = 4
 pub const HEAVEN: u64 = 5
 
 pub fn map_name(id: u64) -> str {
+    if id >= SITE_MAP { return floor_name(id - SITE_MAP) }
     match id { 0 => "Fort Uptime", 1 => "The DMZ", 2 => "Core Data Center", 4 => "/home/ghoulsby", 5 => "Cloud Nine (on-prem)", _ => "Headquarters" }
 }
 
@@ -315,6 +484,7 @@ pub fn map_name(id: u64) -> str {
 /// `Z` a rack you can walk through, `Y` a firewall you can walk through, `k` cloud,
 /// `K` open sky, `V` a golden gate, `P` a potted plant, `E` the way out.
 pub fn map_rows(id: u64) -> Vec<str> {
+    if id >= SITE_MAP { return site_rows(id - SITE_MAP) }
     match id {
         0 => [
             "########################",
@@ -435,7 +605,7 @@ pub fn map_rows(id: u64) -> Vec<str> {
 }
 
 pub fn solid(t: u8) -> bool {
-    match t { '#' | '~' | '^' | 'H' | 'h' | 'w' | 'D' | 's' | 'x' | 'l' | 'W' | 'P' | 'K' => true, _ => false }
+    match t { '#' | '~' | '^' | 'H' | 'h' | 'w' | 'D' | 's' | 'x' | 'l' | 'W' | 'P' | 'K' | '1' => true, _ => false }
 }
 
 /// People and things that stand on a map tile. `look` 10 is a backup disk, 11
@@ -471,6 +641,7 @@ pub fn npcs() -> Vec<Npc> {
         Npc { map: HEAVEN, x: 9, y: 4, id: 22, look: 20 },
         Npc { map: CAVE, x: 13, y: 16, id: 20, look: 16 },
         Npc { map: TOWN, x: 19, y: 5, id: 21, look: 18 },
+        Npc { map: TOWN, x: 18, y: 15, id: 23, look: 23 },
     ]
 }
 

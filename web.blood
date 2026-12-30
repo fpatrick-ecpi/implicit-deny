@@ -99,7 +99,7 @@ pub fn draw(h: u64, mut out: [u8]) {
 pub fn sound(id: u32, mut out: [i16]) -> u32 {
     let n = id.to_u64()
     if n >= jrpg.CUES { return 0 }
-    let s = if n < jrpg.NAV { jrpg.score(n) } else { jrpg.effect(n) }
+    let s = jrpg.clip(n)
     if s.len() > out.len() { return 0 }
     for i in 0..s.len() { out[i] = s[i] }
     s.len().to_u32()

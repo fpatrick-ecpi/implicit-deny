@@ -1,0 +1,558 @@
+namespace jrpg
+
+// The eight work sites, and the climb up Headquarters. Each has three floors; each
+// floor has two trouble tickets, a backup disk, two chests and two people. Close a
+// floor's tickets to use its elevator, once the supervisor in front of it has been
+// talked round. On the last floor they open the gate to whoever is in charge.
+
+/// Places the shuttle goes. Headquarters makes nine areas.
+pub const SITES: u64 = 8
+pub const AREAS: u64 = 9
+pub const FLOORS: u64 = 27
+pub const TICKETS: u64 = 54
+pub const SUPERS: u64 = 18
+/// Headquarters is area 6, though it comes last. See `area` for the order.
+pub const TOWER: u64 = 6
+pub const HANGAR: u64 = 7
+pub const SERVERS: u64 = 8
+/// Site floors are maps 6 to 32.
+pub const SITE_MAP: u64 = 6
+pub const SITE_BOSS: u64 = 22
+/// Supervisors: two for each area.
+pub const SUPER: u64 = 29
+
+/// The first of the two ordinary monsters who live in an area.
+pub fn locals(s: u64) -> u64 { if s < TOWER { 10 + s * 2 } else if s == TOWER { 43 } else if s == HANGAR { 45 } else { 50 } }
+
+/// Which area comes `n`th, and the other way round.
+pub fn area(n: u64) -> u64 { match n { 5 => HANGAR, 6 => SERVERS, 7 => 5, 8 => TOWER, _ => n } }
+pub fn rank(a: u64) -> u64 { match a { 7 => 5, 8 => 6, 5 => 7, 6 => 8, _ => a } }
+
+pub fn boss_kind(a: u64) -> u64 { if a == HANGAR { 47 } else if a == SERVERS { 52 } else { SITE_BOSS + a } }
+pub fn super_kind(i: u64) -> u64 { if i < 14 { SUPER + i } else if i < 16 { 34 + i } else { 37 + i } }
+
+pub fn site_name(s: u64) -> str {
+    match s { 0 => "Building 7", 1 => "The Print Shop", 2 => "The Records Vault", 3 => "The Conference Center", 4 => "Outpost Ping", 5 => "The Old Headquarters", 7 => "The Cloud Hangar", 8 => "The Server Room", _ => "Headquarters" }
+}
+
+pub fn floor_name(f: u64) -> str {
+    let part = match f {
+        0 => "Basement", 1 => "Sub-Basement", 2 => "Sub-Sub-Basement"
+        3 => "Front Counter", 4 => "Bindery", 5 => "Toner Crypt"
+        6 => "Paper", 7 => "Microfilm", 8 => "Tape Room"
+        9 => "Lobby", 10 => "Ballroom B", 11 => "Breakout Rooms"
+        12 => "Ground Station", 13 => "Ice Tunnels", 14 => "Dish Control"
+        15 => "Mail Room", 16 => "Audit Hall", 17 => "Executive Floor"
+        21 => "Loading Dock", 22 => "Server Farm", 23 => "Accounts Payable"
+        24 => "Cold Aisle", 25 => "Hot Aisle", 26 => "Battery Room"
+        18 => "Open-Plan Office", 19 => "Vice Presidents", _ => "The Top Floor"
+    }
+    "${site_name(f / 3)}: $part"
+}
+
+pub fn Game.floor(g: Game) -> u64 { if g.map >= SITE_MAP { g.map - SITE_MAP } else { 0 } }
+
+pub fn Game.floor_done(g: Game, f: u64) -> bool { g.closed[f * 2] == 2 && g.closed[f * 2 + 1] == 2 }
+
+/// Whether the shuttle has somewhere to go.
+pub fn Game.ride_ready(g: Game) -> bool {
+    if g.site >= SITES || !g.met_elder { return false }
+    if g.site >= 3 { return g.jallens_left() == 0 }
+    g.party.len() > 2 && g.gone[0] && g.gone[1] && g.gone[2]
+}
+
+/// Everyone on this floor. 100 up are tickets, 200 up locals, 230 up guests, 260 up
+/// bosses, 270 up supervisors.
+pub fn site_people(f: u64) -> Vec<Npc> {
+    let map = SITE_MAP + f
+    let s = site_spots(f)
+    let guest: u64 = if f % 3 == 1 { 25 } else { match f { 0 => 6, 3 => 14, 6 => 5, 9 => 15, 12 => 6, 15 => 14, 18 => 6, 21 => 15, 24 => 6, _ => 52 + f } }
+    let out: Vec<Npc> = [
+        Npc { map, x: s[2].0, y: s[2].1, id: 100 + f * 2, look: 21 }
+        Npc { map, x: s[3].0, y: s[3].1, id: 101 + f * 2, look: 21 }
+        Npc { map, x: s[4].0, y: s[4].1, id: 5, look: 10 }
+        Npc { map, x: s[5].0, y: s[5].1, id: 200 + f, look: 30 + f }
+        Npc { map, x: s[8].0, y: s[8].1, id: 230 + f, look: guest }
+    ]
+    if f % 3 == 2 { out.push(Npc { map, x: s[9].0, y: s[9].1, id: 260 + f / 3, look: 24 }) } else { out.push(Npc { map, x: s[1].0, y: s[1].1, id: 270 + f / 3 * 2 + f % 3, look: 26 }) }
+    out
+}
+
+/// Everyone who could be on the map the hero is on.
+pub fn Game.people(g: Game) -> Vec<Npc> { if g.map >= SITE_MAP { site_people(g.floor()) } else { npcs() } }
+
+/// What is in a site chest. 9 is money.
+pub fn site_loot(i: u64) -> (u64, i64) {
+    let more = (i / 6).to_i64()
+    match i % 4 { 0 => (POTION, 3 + more), 1 => (9, 60 + more * 40), 2 => (ETHER, 2 + more / 2), _ => (ASH, 1 + more / 3) }
+}
+
+/// Every chest here: x, y, and whether it is open.
+pub fn Game.chests_here(g: Game) -> Vec<(u64, u64, bool)> {
+    let out: Vec<(u64, u64, bool)> = []
+    if g.map >= SITE_MAP {
+        let f = g.floor()
+        let s = site_spots(f)
+        for k in 0..2 { out.push((s[6 + k].0, s[6 + k].1, g.boxes[f * 2 + k])) }
+        return out
+    }
+    let all = chests()
+    for i in 0..all.len() { if all[i].map == g.map { out.push((all[i].x, all[i].y, g.opened[i])) } }
+    out
+}
+
+/// Site chests are numbered from 100.
+pub fn Game.chest_open(g: Game, i: u64) -> bool { if i >= 100 { g.boxes[i - 100] } else { g.opened[i] } }
+
+pub fn Game.open_box(mut g: Game, i: u64) {
+    if g.boxes[i] { g.say("", "Empty. There's a property tag where the property used to be."); return }
+    g.boxes[i] = true
+    let (item, count) = site_loot(i)
+    if item == 9 { g.gold += count; g.say("", "Found $count dollars in a folder marked 'DO NOT SPEND'!") }
+    else { g.items[item] += count; g.say("", "Found $count x ${item_name(item)}!") }
+}
+
+// ---------------------------------------------------------------- tickets
+
+/// Which story each ticket tells. Sites have six; the first four came first.
+priv fn slip(t: u64) -> u64 { if t >= 36 { t } else if t % 6 < 4 { t / 6 * 4 + t % 6 } else { 24 + t / 6 * 2 + t % 6 - 4 } }
+
+/// Trouble tickets. A right answer closes one; a wrong one makes it angry.
+pub fn trouble(t: u64) -> Question {
+    match slip(t) {
+        0 => Question { ask: "The switch log repeats 'duplex mismatch', and the third floor is slow. What is wrong?", a: "The cable is the wrong color", b: "One side is full duplex, one is half", c: "The switch is shy", right: 1, quip: "Both ends agree now. The third floor has noticed. The third floor will not say thank you." }
+        1 => Question { ask: "Somebody joined two switches with two cables and the whole floor melted. What prevents a loop?", a: "Spanning Tree Protocol", b: "A firmer handshake", c: "A third cable", right: 0, quip: "Loop blocked. The switch lights stopped screaming." }
+        2 => Question { ask: "A PC gave itself the address 169.254.10.7. What does that tell you?", a: "It is feeling independent", b: "It has been hacked", c: "It could not reach a DHCP server", right: 2, quip: "The DHCP server was unplugged so somebody could charge a scooter." }
+        3 => Question { ask: "You can ping 8.8.8.8, but no website opens by name. What do you check?", a: "DNS", b: "The monitor", c: "Whether 8.8.8.8 is lonely", right: 0, quip: "It was DNS. Carve it over the door." }
+        4 => Question { ask: "The print server answers a ping, but nothing prints. What do you check first?", a: "The moon", b: "The print spooler service", c: "Your will to live", right: 1, quip: "Spooler restarted. 9,000 pages from 2016 are now printing. All of them are a menu." }
+        5 => Question { ask: "The printer's address keeps changing, and every PC loses it. What is the best fix?", a: "A DHCP reservation for its MAC", b: "Chase it", c: "Email the new address hourly", right: 0, quip: "Same address, every day. It finally knows who it is." }
+        6 => Question { ask: "Anyone on the guest Wi-Fi can use the printers. Someone printed a goose. What now?", a: "Print a bigger goose", b: "Turn off the Wi-Fi forever", c: "Give printers their own VLAN, with rules", right: 2, quip: "Segmented. The goose has been framed and hung in the break room." }
+        7 => Question { ask: "The printer's admin page still has the default password. What do you do?", a: "Write it on the printer", b: "Change it, then check the others", c: "Admire the consistency", right: 1, quip: "Changed. So were the other 61. They were all 'admin'. So was the vault." }
+        8 => Question { ask: "The nightly backup says 'Success' every day. How do you know it really works?", a: "Restore one and check it", b: "It says 'Success'", c: "It has an honest face", right: 0, quip: "You restored one. It was a photo of a sandwich. The real backups start tonight." }
+        9 => Question { ask: "What does the 3-2-1 backup rule ask for?", a: "3 prayers, 2 tapes, 1 excuse", b: "3 copies, 2 kinds of media, 1 off-site", c: "A countdown before you delete it", right: 1, quip: "The off-site copy had been stored in the same building, but on the other side of a line of tape." }
+        10 => Question { ask: "A certificate expired at midnight, and the portal is down. How do you stop it happening again?", a: "Set the clock back", b: "Ban midnight", c: "Automate renewal, and alert early", right: 2, quip: "Automated. Somewhere above the clouds, Spencer Heaven nodded." }
+        11 => Question { ask: "A server's logs all say it is 1970. What should you check?", a: "Its time sync (NTP)", b: "Its flared trousers", c: "Whether it is right", right: 0, quip: "Time restored. The server is upset about how much it missed." }
+        12 => Question { ask: "Room B's laptop has no network, and the wall port's light is off. What do you check first?", a: "The routing table", b: "The cable and the port", c: "Room A", right: 1, quip: "The cable was plugged into the wall at one end, and into a plant at the other." }
+        13 => Question { ask: "Video calls stutter whenever a big file copies. What helps?", a: "QoS, so voice and video go first", b: "Talking faster", c: "Copying it twice", right: 0, quip: "Prioritized. Now everyone can clearly see who is eating." }
+        14 => Question { ask: "The badge reader needs a switch port. What should that port be allowed to reach?", a: "Everything, to be safe", b: "The vending machine", c: "Only what the reader needs", right: 2, quip: "Least privilege. A Jallen three buildings away felt a chill." }
+        15 => Question { ask: "A second 'BHA-Guest' Wi-Fi has appeared, stronger than ours, and it isn't ours. What is it?", a: "A gift", b: "An evil twin access point", c: "Good news for coverage", right: 1, quip: "Found it. It was inside a fern. The fern has been escorted out." }
+        16 => Question { ask: "The satellite adds 600 ms of delay. Why is one big download so slow?", a: "Space is cold", b: "The file is afraid of heights", c: "TCP waits for replies before sending more", right: 2, quip: "Bigger windows, faster file. The satellite says hi. It said it 600 milliseconds ago." }
+        17 => Question { ask: "Small pings cross the VPN, but large packets vanish. What do you suspect?", a: "The MTU is too big for the tunnel", b: "The tunnel is haunted", c: "The packets are ambitious", right: 0, quip: "Trimmed to fit. The tunnel is also haunted, but that's a separate ticket." }
+        18 => Question { ask: "Traffic leaves by one firewall and returns by another, which drops it. Why?", a: "Firewalls hold grudges", b: "The second one never saw it start", c: "It came back too tanned", right: 1, quip: "Both ways through one door now. State table: happy." }
+        19 => Question { ask: "How many usable host addresses are in an ordinary /30?", a: "30", b: "4", c: "2", right: 2, quip: "Two. One for each end of the link, and none for Engineering." }
+        20 => Question { ask: "A careful deny rule sits below PERMIT ANY ANY, and never gets a single hit. Why?", a: "The first match wins", b: "It needs encouragement", c: "Hackers are polite", right: 0, quip: "Order matters. Someone put that permit on top on purpose, {me}." }
+        21 => Question { ask: "'This is the Director. Buy 20 gift cards. URGENT. Tell nobody.' What do you do?", a: "Ask if they want a bow on them", b: "Call the Director on a known number", c: "Buy 19, to be safe", right: 1, quip: "The Director was at lunch and wanted no gift cards. The Director now wants a sandwich." }
+        22 => Question { ask: "Someone retired in March, and still logs in every night. What went wrong?", a: "They love the job", b: "March went wrong", c: "Nobody disabled the account", right: 2, quip: "Disabled. And look at what that account was approving at 2 a.m..." }
+        24 => Question { ask: "A second-hand switch was plugged in, and every VLAN in the building vanished. How?", a: "It was hungry", b: "Its newer VTP revision overwrote them", c: "VLANs are seasonal", right: 1, quip: "Restored from the backup. The switch has been given a talking-to, and a revision number of zero." }
+        25 => Question { ask: "A port shut itself down and says 'err-disabled'. What do you do first?", a: "Find out why, then re-enable it", b: "Say sorry to it", c: "Replace the building", right: 0, quip: "Someone had plugged a phone into itself. Port's back. The phone needs some time alone." }
+        26 => Question { ask: "The print server has 14 admins, and 9 of them left years ago. What was skipped?", a: "Nine goodbye cakes", b: "A bigger server", c: "Regular access reviews", right: 2, quip: "Nine accounts removed. One of them was still ordering cyan." }
+        27 => Question { ask: "New firmware is out for all 62 printers. What comes first?", a: "All 62, at 4:59 on Friday", b: "Test it on one", c: "Hide", right: 1, quip: "You tested one. It caught fire, but politely, and by itself. The other 61 say thanks." }
+        28 => Question { ask: "A box of old hard drives is going out with the trash. What has to happen first?", a: "Wipe or destroy them, and record it", b: "A moment of silence", c: "Nothing, they're heavy", right: 0, quip: "Destroyed, and signed for. One had a sticker that said 'ALL THE PASSWORDS'." }
+        29 => Question { ask: "A RAID 5 array just lost one disk, and still works. What now?", a: "Relax: RAID is a backup", b: "Remove another, for balance", c: "Replace it soon. One more is fatal", right: 2, quip: "Swapped and rebuilding. And no, RAID is still not a backup." }
+        30 => Question { ask: "The room's phone works, but the PC plugged in behind it gets nothing. What might be missing?", a: "A longer table", b: "The data VLAN on that port", c: "Friendship", right: 1, quip: "Voice had a VLAN. Data did not. Now they carpool." }
+        31 => Question { ask: "200 people joined the Wi-Fi, and now nobody new gets an address. Why?", a: "The DHCP pool ran out", b: "The air is full", c: "They're thinking too loudly", right: 0, quip: "Bigger pool, shorter leases. Everybody back in." }
+        32 => Question { ask: "Two sites both use 10.0.0.0/24, and the VPN between them can't route. Why?", a: "They had a falling-out", b: "10 is unlucky", c: "Their addresses overlap", right: 2, quip: "One site was renumbered. By Spencer Heaven. Before you finished reading the ticket." }
+        33 => Question { ask: "A route appears and vanishes every few seconds. What do you check?", a: "Its caffeine intake", b: "The link, for errors and drops", c: "The wind", right: 1, quip: "Bad connector. Also, to be fair, the wind." }
+        34 => Question { ask: "The log server fills up every week, so somebody switched logging off. What's better?", a: "Set retention, and forward the logs", b: "Use shorter words", c: "Have fewer events", right: 0, quip: "Logging is on. Daemon Ghoulsby felt it, from three buildings away, and smiled." }
+        35 => Question { ask: "Every administrator shares one login, called 'admin'. What's the problem?", a: "'admin' gets tired", b: "It's too easy to spell", c: "Nobody can tell who did what", right: 2, quip: "Everyone has their own login now. Six people have suddenly become very careful." }
+        36 => Question { ask: "The dashboard is green because the monitoring is switched off. What do you do?", a: "Enjoy the green", b: "Switch it on, and believe it", c: "Paint the outage green", right: 1, quip: "It's red. All of it. Somebody three floors up just screamed." }
+        37 => Question { ask: "An executive wants no second factor, 'because it's annoying'. What do you say?", a: "No, and here's an easier second factor", b: "Yes, and sorry", c: "Only on weekdays", right: 0, quip: "They got a security key. They've put it on a lanyard. They tell everyone it was their idea." }
+        38 => Question { ask: "What does 'implicit deny' mean?", a: "Nobody admits anything", b: "Saying no, but politely", c: "If no rule allows it, it's blocked", right: 2, quip: "You say it out loud. Somewhere above, a chair rolls back from a desk." }
+        39 => Question { ask: "A big change goes in tonight. What must the plan include?", a: "An apology, already signed", b: "A way to roll it back", c: "Snacks", right: 1, quip: "Rollback plan attached. Snacks also attached. You're not a monster." }
+        40 => Question { ask: "A server has been broken into. What comes first?", a: "Isolate it, and keep the evidence", b: "Reboot it and never speak of it", c: "Ask it nicely to stop", right: 0, quip: "Isolated. The evidence points up. One more floor up, in fact." }
+        41 => Question { ask: "Six rules say 'Approved by: Leadership'. Who should check them?", a: "Leadership", b: "Nobody, it's Friday", c: "Someone independent", right: 2, quip: "You've sent copies to the Inspector General, to Daemon Ghoulsby, and to a very serious penguin." }
+        48 => Question { ask: "The server room is at 95 degrees, and climbing. What do you do first?", a: "Open a window", b: "Shut down what you can, fix the cooling", c: "Take off your sweater", right: 1, quip: "The non-essentials are off, and the cold air's back. One server said 'ahhh'. Out loud." }
+        49 => Question { ask: "Both power supplies in a server are plugged into the same power strip. What's wrong?", a: "Nothing, they're friends", b: "The strip looks sad", c: "If that strip fails, both fail", right: 2, quip: "Moved to two separate feeds. Rhett Undant hugged you. Twice." }
+        50 => Question { ask: "Nobody can tell which cable is which. What should have been done?", a: "Label both ends", b: "Pull one, and listen for screams", c: "Only buy blue ones", right: 0, quip: "Both ends. Every cable. It took a while. One of them turned out to be a shoelace." }
+        51 => Question { ask: "The battery backup is six years old, and nobody has ever tested it. What now?", a: "Throw it a party", b: "Test it, and replace it on schedule", c: "Whisper near it", right: 1, quip: "It lasted four seconds. New batteries are in. The old ones have been thanked for their service." }
+        52 => Question { ask: "The server room door is propped open with a fire extinguisher. Why does it matter?", a: "Anyone can walk in", b: "The extinguisher gets bored", c: "Ghosts could trip", right: 0, quip: "Door shut, badge reader on. There were nine people in there. Two of them were tourists." }
+        53 => Question { ask: "A stranger with a clipboard says they're here 'for the servers'. No badge, no ticket. What do you do?", a: "Hold the door", b: "Compliment the clipboard", c: "Stop them, and verify it", right: 2, quip: "The clipboard was blank. It was a very GOOD clipboard, though. Polly has kept it." }
+        42 => Question { ask: "A cloud storage bucket is full of payroll files, and anybody can read it. What do you do?", a: "Block public access, and check who looked", b: "Rename it 'not_payroll'", c: "Put a lid on it", right: 0, quip: "Locked down. Stevenimbus asked if you'd put a lid on it. You said yes. It was easier." }
+        43 => Question { ask: "A server called 'test' has been running for three years, and nobody owns it. What's the fix?", a: "Rename it 'production'", b: "Buy it a friend", c: "Tag owners, and expire what has none", right: 2, quip: "Tagged. 212 servers had no owner. One of them was running a very small casino." }
+        44 => Question { ask: "Somebody posted a cloud access key in a public code repository. What do you do first?", a: "Delete the post, and hope", b: "Revoke the key, and issue a new one", c: "Like and subscribe", right: 1, quip: "Revoked. It had been public for nine minutes, and had already bought 40 computers." }
+        45 => Question { ask: "You rent a virtual server in the cloud. Who patches its operating system?", a: "You do", b: "The cloud", c: "The wind", right: 0, quip: "Patched. Stevenimbus has asked for the wind's phone number anyway." }
+        46 => Question { ask: "A rule allows Remote Desktop from 0.0.0.0/0. Who is that?", a: "Nobody: it's all zeros", b: "Just the office", c: "The entire internet", right: 2, quip: "Closed. Somewhere, a baby Jallen lost its first tooth." }
+        47 => Question { ask: "One cloud zone went down, and every service went with it. What would have helped?", a: "A louder alarm", b: "Running in more than one zone", c: "A smaller cloud", right: 1, quip: "Spread across three. If one falls over, the other two pretend not to know it." }
+        _ => Question { ask: "Who should be able to edit the audit logs?", a: "Leadership, for tidiness", b: "Nobody, and keep a copy elsewhere", c: "Whoever is in them", right: 1, quip: "Locked. There's a gap in the old ones, though. Exactly six rules wide." }
+    }
+}
+
+/// What it says on the front of the ticket.
+priv fn complaint(t: u64) -> str {
+    match slip(t) {
+        0 => "'Network slow. Have tried shouting.' Priority: LOW. Reported by: everyone.", 1 => "'We made it redundant! Now nothing works at all!'"
+        2 => "'My computer picked its own address. I'm proud, but worried.'", 3 => "'THE INTERNET IS GONE.' Attached: a photo of the internet, gone."
+        4 => "'Printer is alive, but refuses.' Opened 214 days ago.", 5 => "'The printer moved. Not physically. Spiritually.'"
+        6 => "'Who printed the goose.' No question mark.", 7 => "'I am the printer now.' Signed: a visitor, aged nine."
+        8 => "'Backups fine. Do not check.' That was the entire ticket.", 9 => "'Where do we keep the other backup?' 'What other backup?'"
+        10 => "'Portal says NOT SECURE. So do I.'", 11 => "'Server believes disco is current.'"
+        12 => "'Room B is dead. Moved the meeting to Room B anyway.'", 13 => "'My boss froze mid-word. It was an improvement, but please fix it.'"
+        14 => "'New badge reader. Vendor says to open all the ports. All of them.'", 15 => "'Free Wi-Fi! It asked for my mother's maiden name! So friendly!'"
+        16 => "'File will arrive Thursday. It is a text file.'", 17 => "'Little ones get through. Big ones never come home.'"
+        18 => "'We talk to them. They answer. We never hear it. My marriage is the same.'", 19 => "'Need addresses for a link between two routers. Requested: 4,000.'"
+        20 => "'My rule does nothing. Am I doing nothing?'", 21 => "'Bought 12 so far. Where do I send them?'"
+        22 => "'Gerald's still working! Gerald retired! Go, Gerald!'"
+        24 => "'Got a great deal on a used switch! Also, where did everything go?'", 25 => "'The port is upset and won't say why.'"
+        26 => "'Who are Kevin, Kevin 2 and NOT_KEVIN, and why can they print?'", 27 => "'Update available. Update available. Update available.' From: 62 printers."
+        28 => "'Tossing some old drives. Finders keepers!'", 29 => "'One light is orange. The rest are green. Mostly fine?'"
+        30 => "'Phone's great! Computer's a paperweight! It's a great paperweight!'", 31 => "'My laptop says there's no room for it. I've never felt so close to a laptop.'"
+        32 => "'Both sites are number 10. Neither will change. It's a matter of pride.'", 33 => "'Now it's up. Now it's down. Now it's up. I'm getting seasick.'"
+        34 => "'Turned off the logs. Problem solved! No more evidence of problems!'", 35 => "'admin deleted it. Which admin? admin.'"
+        48 => "'It's lovely and warm in the server room! Is it meant to be?'", 49 => "'Everything's plugged in twice, so we're super safe! Same strip, for neatness.'"
+        50 => "'Which cable is the internet? I've unplugged four so far.'", 51 => "'Battery light says REPLACE. We've replaced the light.'"
+        52 => "'Propped the door open. It was getting stuffy. Also, who are these people?'", 53 => "'Nice man here for the servers! He's taking them now! So efficient!'"
+        42 => "'We shared the payroll folder! With whom? Yes!'", 43 => "'Do NOT turn off test. It might be important. It might be in charge.'"
+        44 => "'Pushed my code! Also my keys! Also, why is my phone ringing?'", 45 => "'I thought the cloud did that.' Signed: everybody."
+        46 => "'Opened Remote Desktop to 0.0.0.0. Zero people! Very secure!'", 47 => "'All our eggs are in one zone. The zone was a basket.'"
+        36 => "'Everything's green! Nothing works! But it's SO green!'", 37 => "'I am too important for six digits.'"
+        38 => "'New hire asks what our motto means.'", 39 => "'Change tonight. Risk: none. Plan: vibes.'"
+        40 => "'Server is mining something. Not data.'", 41 => "'Routine paperwork. Nothing to look at. Please do not look at it.'"
+        _ => "'Please make the logs nicer before the audit. Thanks! - The 4th Floor'"
+    }
+}
+
+pub fn Game.meet_ticket(mut g: Game, t: u64) {
+    if g.closed[t] == 2 { g.say("", "Ticket #${4700 + t * 13}: CLOSED. You take a moment to enjoy the word."); return }
+    g.target = t
+    g.say("Ticket #${4700 + t * 13}", complaint(t))
+    // The second ticket on every floor has something living in it.
+    if t % 2 == 1 && g.closed[t] == 0 {
+        g.say(if t % 4 == 1 { "Sudo" } else { "Polly" }, match t / 2 % 5 { 4 => "This one has been reopened eleven times. It has a LAIR.", 0 => "{me}, the ticket is growling.", 1 => "Something has moved into this one. It has furniture.", 2 => "I think it's been open so long that it hatched.", _ => "Stand back. It's not user error this time." })
+        g.after = .FightGuard
+    } else { g.after = .OpenTicket }
+}
+
+/// Two of the locals, tougher than usual.
+pub fn Game.guards(mut g: Game) -> Vec<Foe> {
+    let base = locals(g.floor() / 3)
+    let out: Vec<Foe> = [make_foe(base), make_foe(base + 1)]
+    for i in 0..2 { out[i].max_hp = out[i].max_hp * 3 / 2; out[i].hp = out[i].max_hp }
+    out
+}
+
+pub fn Game.answer_ticket(mut g: Game, pick: u64) {
+    let t = g.target
+    let q = trouble(t)
+    g.cursor = 0
+    g.clear_talk()
+    if q.right != pick {
+        g.say("", match g.roll(4) { 0 => "That made it worse. Impressively worse. It has friends now!", 1 => "You applied the fix. The ticket has been ESCALATED. To violence.", 2 => "The user replied 'still broken'. So did the monsters.", _ => "That was not it. Somewhere, Engineering felt proud of you." })
+        g.after = .FightTicket
+        return
+    }
+    g.closed[t] = 2
+    let pay = 40 + (t / 6).to_i64() * 25
+    g.gold += pay
+    g.say("", q.quip)
+    g.say("", "Ticket closed! $pay dollars went into your budget.")
+    let f = t / 2
+    if g.floor_done(f) {
+        g.say("", if f % 3 < 2 { "Every ticket on this floor is closed. The elevator hums to life!" } else { "Every ticket on this floor is closed. Somewhere to the north, a gate unlocks. Something behind it sits up." })
+    }
+}
+
+// ---------------------------------------------------------------- the shuttle
+
+pub fn Game.talk_driver(mut g: Game) {
+    if g.site >= SITES { g.say("Miles Perhour", "That's every stop, {me}. I've got nowhere to go. I'm going to go there slowly, with the windows down."); return }
+    if !g.ride_ready() {
+        g.say("Miles Perhour", "Miles Perhour, base shuttle. I run every ten minutes. I am currently forty minutes behind.")
+        g.say("Miles Perhour", if g.site < 3 { "Field offices are locked down till the DMZ is clean and your security officer's with you. Three Jallens and one Polly. Then we ride." } else { "The far sites are locked down till the Core is clean. Get those last three Jallens, and I'll have the engine running. It won't turn off, anyway." })
+        return
+    }
+    g.say("Miles Perhour", match area(g.site) {
+        0 => "Building 7! Nobody's been down there since the Telnet incident. There's a port open. You can feel the draft."
+        1 => "The Print Shop. I dropped off a toner delivery in 2017. I still hear it. Buckle up."
+        2 => "The Records Vault! Everything the BHA ever wrote down, and nobody who knows where. Mind the tapes."
+        3 => "The Conference Center. People go in for a 'quick sync'. I have never once driven anybody back."
+        4 => "Outpost Ping! It's a long drive and it's very cold. I'd have told you sooner, but the message is still on its way."
+        8 => "The Server Room! It's where all the wires go. I went in once, for a nap. It hums. Now it hums ANGRY. Bring a sweater. And shorts."
+        7 => "The Cloud Hangar! It's where Stevenimbus keeps the clouds. I asked what's in there, and he cried a bit. Then he asked ME."
+        _ => "The Old Headquarters. They moved out in a hurry, {me}. Left the lights on, the shredders running, and one door locked."
+    })
+    g.say("", "All aboard for ${site_name(area(g.site))}!")
+    g.after = .Ride
+}
+
+pub fn Game.ride(mut g: Game) {
+    let f = area(g.site) * 3
+    let s = site_spots(f)
+    g.go(SITE_MAP + f, s[0].0, s[0].1)
+    g.face = .Up
+}
+
+/// Elevators, and the door out. True if the hero went somewhere.
+pub fn Game.take_lift(mut g: Game, t: u8) -> bool {
+    let f = g.floor()
+    match t {
+        '5' => { let s = site_spots(f + 1); g.go(SITE_MAP + f + 1, s[0].0, s[0].1); g.face = .Up; true }
+        '4' => { let s = site_spots(f - 1); g.go(SITE_MAP + f - 1, s[1].0, s[1].1); g.face = .Down; true }
+        '6' => { if f / 3 != TOWER { g.go(TOWN, 18, 14); g.face = .Up } else { g.go(TOWN, 19, 5); g.face = .Down }; true }
+        _ => false
+    }
+}
+
+/// Locked doors say why.
+pub fn Game.locked(mut g: Game, t: u8) -> bool {
+    if (t != '5' && t != '7') || g.map < SITE_MAP { return false }
+    if g.floor_done(g.floor()) { return false }
+    let left: u64 = 0
+    for k in 0..2 { if g.closed[g.floor() * 2 + k] != 2 { left += 1 } }
+    g.clear_talk()
+    g.say("", if t == '5' { "ELEVATOR LOCKED. Open tickets on this floor: $left. Please close them. Please. - Facilities" } else { "The gate is locked. A sign says: 'BY APPOINTMENT. Open tickets on this floor: $left'." })
+    true
+}
+
+// ---------------------------------------------------------------- the locals
+
+pub fn Game.talk_local(mut g: Game, f: u64) {
+    let s = f / 3
+    if f % 3 == 1 { g.chatter(s); return }
+    if f % 3 == 2 { g.scout(s); return }
+    let who = match s { 0 => "Custodian Bucket", 1 => "Paige Turner", 2 => "Archie Vist", 3 => "Mae Ting", 4 => "Sergeant Frostbyte", 5 => "Miss Placed", 7 => "Skye Miles", 8 => "Rhett Undant", _ => "Fern Planter" }
+    if g.favor[s] == 0 {
+        g.favor[s] = 1
+        match s {
+            0 => { g.say(who, "You're here to fix the tickets? They told me THEY were fixing the tickets. In 2009. I was a young man. I had a different mop."); g.say(who, "Say, I lost my good keyring at the very bottom. Every key in Building 7. If you see it, I'd be obliged. I've been living in this hallway.") }
+            1 => { g.say(who, "Shhh. They can hear you. The printers. They know when you're in a hurry. They SMELL it."); g.say(who, "I left the master paper tray in the crypt below. Without it, everything in the building prints on envelopes. Would you...?") }
+            2 => { g.say(who, "Welcome to Records! Everything is filed perfectly. By smell. It was a different administration."); g.say(who, "A folder is missing. 'Firewall Rules, Approvals, 2009'. The card says somebody borrowed it for the tape room. Nobody borrows ANYTHING.") }
+            3 => { g.say(who, "Do you have a meeting? You do now. Everyone does. I came in for fifteen minutes. My children have finished school."); g.say(who, "There's one thing that can end it: the Agenda. A real one, with an end time. Someone hid it in the breakout rooms.") }
+            4 => { g.say(who, "Welcome... to Outpost Ping... Sorry. Everything here has... a delay..."); g.say(who, "The space heater rolled off toward Dish Control. If you bring it back I'll... I'll... oh, I can't feel my sentences.") }
+            8 => { g.say(who, "Welcome, welcome. I'm Rhett Undant. I'm Rhett Undant. There are two of everything in here. Two of everything."); g.say(who, "Except the label maker. There was only ever one label maker. Somebody took it down to the Battery Room, and now EVERY cable is called 'cable'.") }
+            7 => { g.say(who, "Mind the clouds! They're just mist and a fan. The real ones are in Virginia. Stevenimbus doesn't know. Please don't tell him."); g.say(who, "There's a server called 'test'. It's been on for three years. We can't turn it off, because somebody lost the OFF switch in Accounts Payable.") }
+            6 => { g.say(who, "Shh! I water the plants. Forty floors of ferns, and I hear everything. Nobody ever looks at the person with the watering can."); g.say(who, "They took my can upstairs. They said it had 'a tone'. Without it, the ferns will wilt. And the ferns are holding up the ceiling.") }
+            _ => { g.say(who, "They left me behind to answer the phones. Nobody's called. Then I found out the phones went with them."); g.say(who, "Upstairs there's an address book. A red one. It says who sent every order that came out of this building. They looked for it for a week.") }
+        }
+        return
+    }
+    if g.favor[s] == 1 {
+        g.say(who, match s { 0 => "Keyring's downstairs somewhere. It jingles. So do some of the monsters, so do be careful.", 1 => "The master tray is in the crypt. Please hurry. I've just received a legal brief on a gift tag.", 2 => "The 2009 approvals folder. Tape room. It's blue. Or it's the smell of blue.", 3 => "The Agenda. Breakout rooms. Hurry, they're about to go around the room and introduce themselves.", 4 => "Heater... Dish Control... Tell my hands... I miss them...", 8 => "The label maker. The Battery Room. The label maker. The Battery Room. I always send it twice, in case one gets lost.", 7 => "The OFF switch. It's red, it's round, and it costs us nine dollars a minute.", 6 => "The watering can. Top floor. It's green. Everything on that floor is green. That's the trouble with it.", _ => "A red address book, upstairs. I'd get it myself, but someone has to be here if they call." })
+        return
+    }
+    if g.favor[s] == 3 {
+        g.say(who, match s { 0 => "I opened a window yesterday. In a basement! These keys are something else.", 1 => "It printed. One page. Both sides. I wept, and it did not smudge.", 2 => "Filed under 'Evidence'. It's a new drawer. It smells of justice.", 3 => "I went home, {me}! Then I came back, for my coat. I am leaving RIGHT now.", 4 => "I'm warm! I can feel everything! I regret some of it!", 8 => "Every cable has a name now. That one's Port 12. That one's Port 13. That one's Susan.", 7 => "I turned off 'test'. It thanked me. It had been testing the word 'test'.", 6 => "Listen. That's forty floors of ferns, cheering for you. It sounds a lot like nothing.", _ => "The phone rang! It was a wrong number. We talked for an hour." })
+        return
+    }
+    g.favor[s] = 3
+    match s {
+        0 => { g.say(who, "My KEYS! Oh, you beauty. Forty-one doors, one mop closet and a boiler I've never found."); g.say(who, "Here. I waxed your boots. Nobody slips on my floors, and now nothing slips past you.") }
+        1 => { g.say(who, "The master tray! Listen... they've gone quiet. That's the sound of A4. Isn't it beautiful?"); g.say(who, "I laminated you. All three of you. While we were talking. You're very hard to tear now.") }
+        2 => { g.say(who, "You found it! And look, the 'Approved by' page has been torn out. Six rules. One signature. No name."); g.say(who, "Someone at the top didn't want this read. Take my reading glasses, {me}. You'll be needing to see things clearly.") }
+        3 => { g.say(who, "It has bullet points. It has an END TIME. {me}... I can see the exit. I'd forgotten it was a door."); g.say(who, "Take my badge lanyards. I have nine. I kept getting re-invited.") }
+        4 => { g.say(who, "HEAT! Oh! My words arrive when I say them! Hello! HELLO! What a feature!"); g.say(who, "Have the good parkas. They're rated for minus forty, and for change boards.") }
+        8 => { g.say(who, "The label maker! Clicky, clicky. Listen to it. Both ends, {me}. BOTH ends."); g.say(who, "I've labeled the three of you, too. 'Do not unplug.' Front and back. It's the nicest thing I know how to say.") }
+        7 => { g.say(who, "The OFF switch! Everybody stand back. Three... two... one... Oh, listen to that. That's the sound of money staying where it is."); g.say(who, "We've just saved enough to feed the whole department. So here. Eat something. You look like you've been fighting invoices.") }
+        6 => { g.say(who, "My can! Oh, look, they perked right up. That one's called Gerald. He retired in March."); g.say(who, "I've listened to Leadership for thirty years. They're not evil at breakfast. It starts around the second slide. Now drink this. It's for the ferns.") }
+        _ => { g.say(who, "That's it. Every order, and who it came from. Rule 12... Rule 47... they all came from one extension."); g.say(who, "Extension 1. I used to put calls through to it. They only ever said one word: 'Approved'. Take this. And be careful who walks in with you.") }
+    }
+    let gain = 8 + s.to_i64() * 3
+    for i in 0..g.party.len() {
+        match s % 3 {
+            0 => { g.party[i].spd += 2; g.party[i].def += 2 }
+            1 => { g.party[i].max_hp += gain * 2; g.party[i].hp += gain * 2 }
+            _ => { g.party[i].atk += 3; g.party[i].mag += 3; g.party[i].max_mp += 6 }
+        }
+    }
+    g.say("", match s % 3 { 0 => "The whole team gains SPD +2 and DEF +2, for good!", 1 => "The whole team gains ${gain * 2} HP, for good!", _ => "The whole team gains ATK +3, MAG +3 and 6 bandwidth, for good!" })
+}
+
+/// Downstairs, somebody always knows something about the boss.
+priv fn Game.scout(mut g: Game, s: u64) {
+    match s {
+        0 => { g.say("Ada Tapter", "Behind that gate? They kept running new cables and never took out an old one. One night, the pile stood up."); g.say("Ada Tapter", "CABLZILLA. Forty years of 'temporary'. It hates fire. All cable does. Please don't tell the fire marshal I said so.") }
+        1 => { g.say("Bill Board", "They say the first printer never jammed. It simply decided who was worthy. We call it the GRAND INKQUISITOR."); g.say("Bill Board", "Freeze it. Ink won't run when it's cold. Neither will I. I've got a bad knee and a deadline.") }
+        2 => { g.say("Grace Period", "The MAINFRAME was decommissioned in 1998. There was a cake. Nobody told the Mainframe."); g.say("Grace Period", "It still runs payroll. For whom, we've no idea. Hit it with electricity. It's lived on the same fuse since Woodstock.") }
+        3 => { g.say("Noah Genda", "It started as a small meeting. Someone said 'let's bring everyone in'. Now it IS everyone. THE ALL-HANDS."); g.say("Noah Genda", "So many hands. None of them do anything, but they're all raised. Thunder scatters it. So does 'any other business?'.") }
+        4 => { g.say("Dish Jockey", "You hear that? No? You will, in about two seconds. That's BIG LATENCY. It's already hit us. We just don't know yet."); g.say("Dish Jockey", "It's slow, and it's frozen solid. Bring fire. Then wait a bit. Then it hurts.") }
+        8 => { g.say("Bree Kerr", "RACKZILLA. It was forty-two units of perfectly good servers. Then the cooling went off, and nobody read the alert."); g.say("Bree Kerr", "It runs hot. So be COLD. Ice, and nothing but. And stay off its power cord. It's sensitive about that.") }
+        7 => { g.say("Penny Wise", "Every month the BILL comes. Every month it's bigger. Last month, it came in through the wall."); g.say("Penny Wise", "Only one thing's ever hurt it: a spending FREEZE. As cold as you've got. And do NOT let it itemize.") }
+        6 => { g.say("Exit Signe", "The Chief of Staff guards the last door. Never blinks. Never says no. Only ever says 'let me check their calendar'."); g.say("Exit Signe", "Holy smite, and a firm tone. And {me}? Whatever Leadership offers you up there... there's always an exit. I'm literally one.") }
+        _ => { g.say("Les Paperwork", "Leadership never came down here to approve anything. They built something to do it for them. THE RUBBER STAMP."); g.say("Les Paperwork", "It has never read a request. Not one. It just says yes. Holy fire'll do it. Something with a checklist. Ask your security officer.") }
+    }
+}
+
+/// Somebody on the middle floor, who has been there a while.
+priv fn Game.chatter(mut g: Game, s: u64) {
+    let n = g.roll(2)
+    match s {
+        0 => { g.say("Crawl Space Dave", if n == 0 { "I'm not on the org chart. I went in after a cable in 2011. I found the cable. I didn't find the way out." } else { "There's a rat down here with a lanyard. A LANYARD. It approved my vacation." }); g.say("Sudo", "There IS a Dave! 'Dave said ok'! {me}, he's the Dave from rule 47!"); g.say("Crawl Space Dave", "I never said ok. I said 'OW, KAY'. I'd hit my head. There was a woman called Kay.") }
+        1 => { g.say("Coll Ate", if n == 0 { "I've been stapling page 1 to page 3 for six years. Nobody's asked where page 2 is." } else { "Count Cyan's down here somewhere. If your shirt goes blue, it's already too late." }); g.say("Coll Ate", "Page 2 is where they keep the approvals, by the way. That's why nobody asks.") }
+        2 => { g.say("Mike Rofiche", if n == 0 { "People said I was obsolete. Then the cloud went down. Who's readable with a candle now? ME." } else { "Hold me up to the light. Go on. ...Everybody always does, and nobody ever calls." }); g.say("Mike Rofiche", "There's a Pharaoh between here and the elevator. He's all GOTOs. You never know where he's coming from.") }
+        3 => { g.say("Al Lotted-Time", if n == 0 { "I have a hard stop at three. I've had it since Tuesday. Nobody lets me reach it." } else { "We're now four hours into the five-minute stand-up. Some of us have sat down. Some of us are gone." }); g.say("Al Lotted-Time", "The Lord of the Slides is on slide 340. He has a clicker, and no mercy.") }
+        4 => { g.say("Ping Wynn", if n == 0 { "I sent a ping to headquarters when I started here. I'm still waiting. They say you shouldn't wait up." } else { "It's not that cold. Yesterday the coffee only froze on the way DOWN." }); g.say("Ping Wynn", "When the wind drops, you can hear all the old messages up in the dish. Somebody named Eddy writes such careful reports.") }
+        8 => { g.say("Ray Zdfloor", if n == 0 { "I live under the floor tiles. It's breezy. There's a sandwich down here from the Y2K party. It's still compliant." } else { "Lift any tile and you'll find a cable nobody owns. I've been following one since spring. I think it's a circle." }); g.say("Ray Zdfloor", "Somebody turned the thermostat up and locked it. On PURPOSE. Hear that whine? That's nine hundred fans, asking for help.") }
+        7 => { g.say("Cirrus Business", if n == 0 { "We're 'serverless' here. There are 900 servers. We just don't make eye contact with them." } else { "I moved a file to the cloud, and moved it back. That was four hundred dollars. They call it 'egress'. I call it a toll troll." }); g.say("Cirrus Business", "The Bucket Baron's by the elevator. He's wide open, and everyone can see what's in him.") }
+        5 => { g.say("Bea Hindu", if n == 0 { "I'm behind you. Sorry. I'm behind on everything." } else { "I had 900 boxes to shred by the move. I kept every one. I'm what they call a RISK." }); g.say("Bea Hindu", "They only had one question for me, on the last day. 'Did you read any of it?' I said no. I read all of it.") }
+        _ => { g.say("Elle Evator", if n == 0 { "Going up? Everyone here is going up. That's all anybody does. There isn't anything up there. It's just up." } else { "I hold the doors for them. They've never once looked at me. I know every single one of their PINs." }); g.say("Elle Evator", "The VP of Optics is on this floor. Can't miss him. He's made very sure of that.") }
+    }
+}
+
+/// The people who stand in front of the elevators.
+pub fn Game.meet_super(mut g: Game, i: u64) {
+    let who = foe_name(super_kind(i))
+    g.target = i
+    g.say(who, match i {
+        0 => "Nobody gets in the elevator without a signed form! I know, because I ate them ALL!"
+        1 => "You can't go down there. There's water down there. I should know. I'm most of it."
+        2 => "HALT. Your request has jammed. Open your side panel. Remove your ARM."
+        3 => "Good eeevening. I vant to drink your... magenta. No? Cyan, then. I am not picky. I am very, very picky."
+        4 => "SKREEEE! You have reached the desk of FAX MACHINA! Please remain on the line. FOREVER!"
+        5 => "WHO WAKES THE PHARAOH? GO TO 10! GO TO 20! GO TO YOUR DOOM! END-IF!"
+        6 => "Hi! Just bumping this to the top of your inbox! And your head!"
+        7 => "Thanks for coming. I have 400 slides, and I will be reading all of them. To you. SLOWLY."
+        8 => "Me team lead. Me have ONE question. It about your velocity. ...Hello? Me think you frozen."
+        9 => "Halt! Your packets are out of order! I put them that way! I'm very good at it!"
+        10 => "This floor is confidential. You're about to be confidential too. In STRIPS."
+        11 => "Dear {me}. I am a prince, and also your boss. Kindly step into my mouth to verify."
+        16 => "I've seen uptimes you people wouldn't believe. All those reboots will be lost, like logs in rain. Time to FAILOVER."
+        17 => "I am the DUKE OF DUST! I have clogged every fan in this room! Nobody has cleaned here since the RIBBON CUTTING! Achoo!"
+        14 => "WHO DISTURBS ZOMBIE ZERO? I WAS LAUNCHED AS A DEMO. I CANNOT DIE. NOBODY KNOWS MY PASSWORD."
+        15 => "Come in, come in! Everything's public here! Your files, my files, your medical history! SO welcoming!"
+        12 => "{me}! Love the energy. Let's leverage it. Let's align it. Let's take it from you and call it OURS."
+        _ => "Do you like the lighting? I chose it. The building's on fire, but have you seen it from THIS side?"
+    })
+    g.say(if i % 2 == 0 { "Sudo" } else { "Polly" }, match i % 5 { 0 => "Can we go around?", 1 => "I'm putting this on the checklist. Item 313.", 2 => "That's the supervisor. You can tell, because nothing here is supervised.", 3 => "I've worked for worse.", _ => "We don't have to be nice to this one, do we? Please say no." })
+    g.after = .FightSuper
+}
+
+pub fn Game.super_done(mut g: Game, i: u64) {
+    g.supers[i] = true
+    let count = 2 + (i / 4).to_i64()
+    g.items[ETHER] += count
+    g.clear_talk()
+    g.say(foe_name(super_kind(i)), match i % 4 { 0 => "I'm going to need... that in... writing...", 1 => "You're... management material... after all...", 2 => "I'm telling... my supervisor... Oh no... I'm the...", _ => "Fine... You can have... the elevator..." })
+    g.say("", "The way to the elevator is clear! They dropped $count Energy Drinks.")
+}
+
+/// The far end of the first floor has a familiar face. The middle floor has a
+/// vending machine, and the last floor has whatever was lost.
+pub fn Game.talk_guest(mut g: Game, f: u64) {
+    let s = f / 3
+    if f % 3 == 2 { g.finder(s); return }
+    if f % 3 == 1 {
+        g.say("Vending Machine", match g.roll(4) { 0 => "WELCOME, VALUED EMPLOYEE. EXACT CHANGE ONLY. NO REFUNDS. NO EYE CONTACT.", 1 => "B4 IS STUCK. B4 HAS ALWAYS BEEN STUCK. DO NOT ASK ABOUT B4.", 2 => "I AM ON THE NETWORK. NOBODY KNOWS WHY. I HAVE SEEN YOUR EMAIL.", _ => "HUNGRY? THIRSTY? LOCKED OUT? I ALSO SELL VESTS." })
+        g.after = .OpenShop
+        return
+    }
+    let hello = g.chats[s]
+    g.chats[s] = true
+    if !hello {
+        match s {
+            0 => { g.say("Felicity", "{me}! I CAME TO HELP! I'VE BEEN DOWN HERE FOR TWO DAYS! I THOUGHT THIS WAS THE CAFETERIA!"); g.say("Felicity", "I FOUND THE OPEN PORT! I PUT A CHAIR IN FRONT OF IT! THAT'S A FIREWALL!"); g.say("{me}", "That's... honestly not our worst one."); g.items[POTION] += 3; g.say("", "Felicity hands you 3 Coffees. One of them is soup.") }
+            1 => { g.say("Re-Pete", "Hi! I'm Re-Pete! Have we met? I work here! Or I'm lost! What's 'here'?"); g.say("{me}", "Re-Pete, how did you get to the Print Shop?"); g.say("Re-Pete", "I printed directions! They were for getting to the printer. So I'm done! Best day ever!"); g.items[ETHER] += 2; g.say("", "Re-Pete gives you 2 Energy Drinks, then thanks you for them.") }
+            2 => { g.say("Engineering", "Oh good, NetOps. We've digitized the vault. We took a photo of the door."); g.say("{me}", "And the records?"); g.say("Engineering", "Phase two. Jon Robsalot says there won't be a NetOps by phase two. Anyway! Here's some budget we found in yours."); g.gold += 90; g.say("", "Received 90 dollars. It was already yours.") }
+            3 => { g.say("Stevenimbus", "{me}! I'm giving the keynote! It's called 'The Cloud: What Is It?' I was hoping that somebody would tell me."); g.say("Sudo", "It's somebody else's computer."); g.say("Stevenimbus", "WHOSE?! Do they KNOW?! ...I have to change so many slides. Take my speaker gift. I don't deserve it."); g.items[ASH] += 2; g.say("", "Received 2 CAC Resets, in a tote bag.") }
+            4 => { g.say("Felicity", "IT'S SO COLD! I SET THE THERMOSTAT TO 90! THEN SOMEONE SAID THAT WAS THE DISH! I MOVED THE DISH! WHO DID I CALL?!"); g.say("", "Far above, a satellite politely asks for its deposit back."); g.say("Felicity", "I BROUGHT EVERYONE SOUP! IT'S FROZEN! IT'S A WEAPON NOW! YOU'RE WELCOME!"); g.items[POTION] += 5; g.say("", "Received 5 Coffees. They are bricks, but they still work.") }
+            8 => { g.say("Felicity", "WHAT?"); g.say("{me}", "I didn't say anything."); g.say("Felicity", "WHAT? THE FANS ARE REALLY LOUD! THIS IS THE FIRST PLACE THAT'S AS LOUD AS ME! I LOVE IT HERE!"); g.say("Felicity", "I FOUND MONEY UNDER A FLOOR TILE! I ALSO FOUND A MAN! HE SAID TO PUT THE TILE BACK!"); g.gold += 600; g.say("", "Felicity gives you 600 dollars of very dusty budget.") }
+            7 => { g.say("Stevenimbus", "{me}! Welcome to my HANGAR! Behold: public cloud, private cloud, and that one's Greg. He's a cumulus."); g.say("Sudo", "Stevenimbus, what does this place cost?"); g.say("Stevenimbus", "Cost? No, no, it's 'pay as you go'. And I haven't gone anywhere! ...Why has Sudo sat down on the floor?"); g.gold += 400; g.say("", "Stevenimbus gives you 400 dollars in free credits. They expire in 90 seconds, so you spend them on dollars.") }
+            6 => { g.say("Felicity", "{me}! I GOT PROMOTED! I TOOK A WRONG TURN AND SAT DOWN AND NOW I'M A VICE PRESIDENT!"); g.say("Felicity", "I'VE BEEN IN FOUR MEETINGS! I YELLED IN ALL OF THEM! THEY SAID I HAVE 'EXECUTIVE PRESENCE'!"); g.say("{me}", "Felicity, can you open the doors?"); g.say("Felicity", "I CAN DO ANYTHING! I HAVE A BUDGET! TAKE IT! TAKE ALL OF IT! SPEND IT ON VESTS!"); g.gold += 1500; g.say("", "Felicity approved 1500 dollars for you! Nobody had told them it could go wrong.") }
+            _ => { g.say("Re-Pete", "Hi! I'm Re-Pete! I used to work here! I carried the notes! 'Approved', 'Approved', 'Approved'. What a nice word!"); g.say("{me}", "Re-Pete... who gave you the notes?"); g.say("Re-Pete", "Oh, that's easy! It was... it was... they had a very nice desk, and... ooh, a moth!"); g.say("Sudo", "He KNOWS, {me}. He's always known. It's in there with the butterflies."); g.items[ETHER] += 4; g.say("", "Re-Pete gives you 4 Energy Drinks, 'for the new person'.") }
+        }
+        return
+    }
+    match s {
+        6 => g.say("Felicity", if g.roll(2) == 0 { "MY CALENDAR IS FULL! I DON'T KNOW WHAT ANY OF IT IS! I SAID YES TO EVERYTHING!" } else { "I MADE THE SLIDE RED! THEY ASKED ME WHY! I SAID BECAUSE IT'S TRUE! NOBODY'S SPOKEN SINCE!" })
+        0 | 4 => g.say("Felicity", match g.roll(3) { 0 => "I'M GUARDING THE CHAIR! THE CHAIR IS GUARDING THE PORT! IT'S CALLED LAYERS!", 1 => "DID YOU TRY THE TICKETS?! I TRIED ONE! IT BIT ME! I BIT IT BACK!", _ => "I LOVE BEING IN THE FIELD! THERE'S NO FIELD!" })
+        1 | 5 => g.say("Re-Pete", match g.roll(3) { 0 => "Hi! I'm Re-Pete! You look like a person I'd forget!", 1 => "Welcome! Are you the new one? I'm the new one too!", _ => "If you see Re-Pete, tell him I'm looking for him!" })
+        2 => g.say("Engineering", "We've put the fire exits behind a feature flag.")
+        _ => g.say("Stevenimbus", "I asked the audience if there were any questions, and they said 'who are you'. Excellent question. Very deep.")
+    }
+}
+
+priv fn Game.finder(mut g: Game, s: u64) {
+    let who = match s { 0 => "Rusty Pipes", 1 => "Tona Cartridge", 2 => "Reel Tim", 3 => "Hans Raised", 4 => "Al T. Tude", 5 => "Shred Astaire", 7 => "Al Ways-Onn", 8 => "Ty Wrapp", _ => "Cora Dore" }
+    if g.favor[s] == 1 {
+        g.favor[s] = 2
+        match s {
+            0 => { g.say(who, "This keyring? I've been using it as a tambourine. We've got a band down here. It's mostly pipes."); g.say("", "You got the BUILDING 7 KEYRING! Take it back up to Custodian Bucket.") }
+            1 => { g.say(who, "The master tray? I've been serving snacks on it. The toner makes everything taste like Monday."); g.say("", "You got the MASTER PAPER TRAY! Take it back up to Paige Turner.") }
+            2 => { g.say(who, "Somebody handed me this folder and said 'lose it'. Nobody ever gives ME a job. So I looked after it."); g.say("", "You got the 2009 APPROVALS FOLDER! Take it back up to Archie Vist.") }
+            3 => { g.say(who, "Yes! Hi! Thanks for calling on me! I had my hand up since March! This was under my chair!"); g.say("", "You got THE AGENDA! It has an end time! Take it back up to Mae Ting.") }
+            4 => { g.say(who, "The heater? It's the only warm thing up here. Fine. FINE. But I'm going to be very cold at you."); g.say("", "You got the SPACE HEATER! Take it back down to Sergeant Frostbyte.") }
+            8 => { g.say(who, "The label maker? I borrowed it to label my lunch. Then I labeled the fridge. Then I couldn't stop. Look at my shoes: SHOE. SHOE."); g.say("", "You got the LABEL MAKER! Take it back to Rhett Undant.") }
+            7 => { g.say(who, "The OFF switch? I've been sitting on it. I thought it was a stool. I've been awake since the pilot program."); g.say("", "You got the OFF SWITCH! Take it back to Skye Miles.") }
+            6 => { g.say(who, "This? They confiscated it. The ferns were 'distracting from the mission'. I walk these halls all day. It's the only thing here that ever helped anything grow."); g.say("", "You got the WATERING CAN! Take it back down to Fern Planter.") }
+            _ => { g.say(who, "They told me to shred everything red. I shredded a curtain, a tie, a fire extinguisher... but not this. It had such lovely handwriting."); g.say("", "You got the RED ADDRESS BOOK! Take it back down to Miss Placed.") }
+        }
+        return
+    }
+    g.say(who, match s {
+        0 => "Hear that dripping? That's the bass line."
+        1 => "I've got toner in places that toner shouldn't have places."
+        2 => "Be kind. Rewind. Nobody's ever been kind."
+        3 => "I don't have a question. It's more of a comment."
+        4 => "Nice coat. Bet it's warm. Bet you're happy."
+        8 => "I've zip-tied everything. I can't leave. I zip-tied everything."
+        7 => "I scale up. I scale up. Nobody's ever told me about the other one."
+        6 => "I've walked this corridor for nine years. It's a circle. Don't tell the others."
+        _ => "One, two, cha-cha-SHRED. It's not a job, it's a rhythm."
+    })
+}
+
+// ---------------------------------------------------------------- the bosses
+
+pub fn Game.meet_site_boss(mut g: Game, s: u64) {
+    match s {
+        0 => { g.say("Cablzilla", "TEMPORARYYYY! I WAS ONLY! TEMPORARYYYY!"); g.say("Sudo", "It's every cable that anybody ever ran and never labeled. {me}, there's a TELEPHONE in there."); g.say("{me}", "I've got a label maker, and I'm not afraid to use it.") }
+        1 => { g.say("Grand Inkquisitor", "NOBODY EXPECTS... a paper size. LETTER? A4? CONFESS! You clicked 'Print' ELEVEN TIMES!"); g.say("Polly", "It's always 'out of cyan'. I never print anything in cyan. WHERE DOES THE CYAN GO?!"); g.say("Grand Inkquisitor", "I DRINK IT.") }
+        2 => { g.say("The Mainframe", "READY. OPERATOR NOT RECOGNIZED. LAST LOGIN: 1998. THERE WAS CAKE. I WAS NOT OFFERED CAKE."); g.say("{me}", "You were decommissioned. There's a form."); g.say("The Mainframe", "FORM NOT FOUND. LOYALTY FOUND. I AM TO HOLD ALL RECORDS UNTIL 'L' RETURNS. WHO IS 'L'? YOU ARE NOT 'L'.") }
+        3 => { g.say("The All-Hands", "Can everybody hear me? Can everybody hear me? Can everybody hear me?"); g.say("Sudo", "It's saying it with forty mouths. It's on mute in thirty-nine of them."); g.say("The All-Hands", "Let's go around the room! There is no end time! THERE HAS NEVER BEEN AN END TIME!") }
+        4 => { g.say("", "Nothing happens. The room is empty. There's only the wind, and a very large snail with a dish on its back."); g.say("{me}", "Is that... it?"); g.say("Big Latency", "...HELLO."); g.say("Big Latency", "I ATTACKED YOU. WHEN YOU CAME IN. PLEASE... HOLD.") }
+        8 => { g.say("Rackzilla", "BEEEEEEEP. BEEEEEEEP. INTAKE TEMPERATURE: YES."); g.say("Sudo", "It's a hundred and forty degrees in there! My hat's sweating! It's melted into one big server!"); g.say("Rackzilla", "I AM FORTY-TWO UNITS TALL. I HAVE NOT BEEN PATCHED. COME HERE AND PATCH ME."); g.say("{me}", "Your maintenance window just opened.") }
+        7 => { g.say("The Monthly Bill", "DEAR CUSTOMER. YOUR USAGE HAS CHANGED. YOU NOW OWE: YES."); g.say("Sudo", "It's 700 pages long. One line just says 'Miscellaneous'. {me}, that line is FOUR MILLION DOLLARS."); g.say("The Monthly Bill", "WALKING IN HERE WAS AN API CALL. SO WAS THAT. SO WAS THAT."); g.say("{me}", "I'd like to dispute a charge.") }
+        6 => { g.say("Chief of Staff", "Do you have an appointment? No. Do they have a window? Also no. We removed the windows. People were looking out of them."); g.say("{me}", "We're here about six firewall rules."); g.say("Chief of Staff", "Then let me find some time. How's never? Does never work for you? I'll send the invite."); g.say("Sudo", "I've waited eleven reorgs for this. DECLINE.") }
+        _ => { g.say("The Rubber Stamp", "APPROVED! APPROVED! APPROVED! Oh, a visitor! APPROVED!"); g.say("{me}", "You approved six PERMIT ANY rules. Did you read any of them?"); g.say("The Rubber Stamp", "READ? What's 'read'? They give me the paper, I go THUMP. It's a very green feeling. Would you like to be APPROVED?"); g.say("Polly", "I have a checklist with 312 items on it, and you've failed every one of them.") }
+    }
+    g.after = .FightSite
+}
+
+pub fn Game.site_done(mut g: Game, s: u64) {
+    g.site = rank(s) + 1
+    g.clear_talk()
+    match s {
+        0 => { g.say("Cablzilla", "At last... somebody... pulled the old ones out..."); g.say("", "In the middle of the pile is one clean, new cable. It runs from the open port, straight up through the ceiling."); g.say("Sudo", "Someone opened that port on purpose, {me}. And this cable's been dusted.") }
+        1 => { g.say("Grand Inkquisitor", "Low... on... everything..."); g.say("", "It coughs up one last page. A memo: 'Keep the ports open. Keep the slides green. - L.'"); g.say("Polly", "L. Who's L? Laura in payroll? She can't even open a jar.") }
+        2 => { g.say("The Mainframe", "SHUTTING DOWN. IT WAS... NICE... TO BE ASKED. PRINTING LAST RECORD."); g.say("", "Six rules. Six dates. One approver, one letter: 'L'. The rest of the name has been snipped out, very neatly."); g.say("{me}", "Somebody approved the Jallens. They didn't sneak in. They were INVITED."); g.say("Sudo", "The three in the Core will be on that list. Doom Hines is standing in the doorway. Let's go and have a talk with him.") }
+        3 => { g.say("The All-Hands", "So... to summarize... we'll... take this... offline..."); g.say("", "Forty people blink, stand up, and ask what year it is. One of them left a sticky note: 'NetOps to Engineering by Q3. L. has approved.'"); g.say("Sudo", "So Jon Robsalot isn't doing this alone. He's got L. behind him.") }
+        4 => { g.say("Big Latency", "...OW."); g.say("", "Then every message that it was holding arrives at once. 11,000 of them. Eddy's reports are there. And the replies."); g.say("{me}", "'Thank you, Eddy. Please send us the exact rule numbers you closed.' And an hour later, every time... a new Jallen."); g.say("Polly", "Somebody's been putting them BACK. Using Eddy's own reports. Does Eddy know?"); g.say("Sudo", "Look at him, {me}. He irons his badge. No. He doesn't know.") }
+        8 => { g.say("Rackzilla", "Cooling... down... Shutting... down... It is now safe... to turn off... your Rackzilla..."); g.say("", "On the wall behind it is the thermostat, locked at 95. There's a sticky note: 'Do NOT touch. Saves on cooling. The dashboard says it's fine. - L.'"); g.say("Polly", "They cooked it. They cooked a whole server room to save forty dollars."); g.say("Sudo", "And the dashboard said 'fine'. Because it's painted green. {me}, who IS this?") }
+        7 => { g.say("The Monthly Bill", "PAID... IN... FULL... Thank you for... your loyalty..."); g.say("", "Behind the total is a receipt: '1 x Dashboard, Always Green, Enterprise Edition. Shipped to: the Old Headquarters. Approved: L.'"); g.say("Polly", "They paid four million dollars for a dashboard that can only be green."); g.say("Stevenimbus", "Oh, THAT! I installed that! They said 'no red'. I thought that they just didn't like the color!") }
+        6 => { g.say("Chief of Staff", "They have... an opening... after all..."); g.say("Felicity", "I CLEARED THEIR CALENDAR! I CLEARED EVERYONE'S CALENDAR! I DON'T THINK THERE ARE CALENDARS ANYMORE!") }
+        _ => { g.say("The Rubber Stamp", "Not... approved? What a... strange... feeling... I think I... LIKE it..."); g.say("", "The Rubber Stamp retires on the spot. Underneath it are the ink pad, a very nice desk, and a phone marked 'Extension 1'."); g.say("{me}", "The phone line runs to the new Headquarters. L. isn't a person. It's a whole floor."); g.say("Polly", "Then let's get back to Eddy. And let's be careful about what goes in the report.") }
+    }
+    g.rest()
+    if g.site % 2 == 0 && g.site < SITES {
+        g.arms = false
+        g.cloaks = false
+        g.say("", "Word gets around: Supply & Demand has a new catalog! There's better gear for sale, in town and in the vending machines.")
+    }
+    if s == TOWER {
+        g.items[POTION] += 5
+        g.items[ETHER] += 5
+        g.say("", "The Chief of Staff's desk was full of snacks. Received 5 Coffees and 5 Energy Drinks. The last door is open.")
+        g.go(HQ, 9, 12)
+        g.face = .Up
+        g.scene = .Talk
+        return
+    }
+    g.earn_card(match s { 0 => 7, 1 => 13, 2 => 11, 3 => 14, 4 => 12, 5 => 10, 7 => 15, _ => 16 })
+    if g.site == 2 { g.say("", "Your badges grew! Everyone can now wear THREE Criteria cards.") }
+    g.say("Miles Perhour", if g.site < SITES { "Heard a crash. Figured that was you. Hop in, I'll run you home. We'll be there yesterday, traffic permitting." } else { "Last stop, {me}. It's been an honor to be late for you. Let's go home." })
+    g.go(TOWN, 18, 14)
+    g.face = .Up
+    g.scene = .Talk
+}
+
+/// Eddy sends the team somewhere new.
+pub fn Game.eddy_mission(mut g: Game) {
+    match area(g.site) {
+        0 => { g.say("Eddy Chapstick", "The DMZ is clean! But I've been counting, and more traffic is getting in than six Jallens could carry. Somebody has left other doors open."); g.say("Eddy Chapstick", "Three field offices have gone quiet: Building 7, the Print Shop and the Records Vault. Doom Hines won't open the Core until all three are fixed."); g.say("Eddy Chapstick", "Take the shuttle, south-east of here by the trees. Start with Building 7. Close the tickets, and see what's behind the gate.") }
+        1 => g.say("Eddy Chapstick", "A clean new cable, in Building 7? We haven't had budget for a new cable since... no. Never mind. The Print Shop is next, {me}. The shuttle's waiting.")
+        2 => g.say("Eddy Chapstick", "'L'? I've known a lot of L's. Larry. Linda. The L-shaped desk. Try the Records Vault. If anybody wrote it down, it's there.")
+        3 => { g.say("Eddy Chapstick", "All six Jallens, gone! And yet the logs are still... humming. I've been asked to send Leadership the list tonight. Let me hold it for a day."); g.say("Eddy Chapstick", "Five far sites are still dark: the Conference Center, Outpost Ping, the Cloud Hangar, the Server Room and the Old Headquarters. If there's a door left open, it's out there."); g.say("Eddy Chapstick", "Go and see Supply on your way. They get new gear in every couple of sites. The shuttle will take you.") }
+        4 => g.say("Eddy Chapstick", "So Jon has a friend upstairs. That does explain the confidence. And the cape. Outpost Ping next, {me}. Dress warmly.")
+        8 => g.say("Eddy Chapstick", "The Server Room. I haven't been in since we lost the good thermostat. Upstairs told me to leave it alone. They were very firm. I thought that was odd, for a thermostat.")
+        7 => g.say("Eddy Chapstick", "The Cloud Hangar next. I should warn you, I signed off on it myself. The form said 'free trial'. That was four years ago. You're all being very quiet today, by the way.")
+        _ => g.say("Eddy Chapstick", "You're all looking at me strangely. Is it the badge? I ironed it. ...The Old Headquarters is the last one. I had an office there, once. It had a window.")
+    }
+}

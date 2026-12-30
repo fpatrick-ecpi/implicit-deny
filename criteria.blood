@@ -1,0 +1,234 @@
+namespace jrpg
+
+// Criteria: punch cards that hang on a badge. Each one is an ability, and each
+// one has an hour of the workday when it is twice as good. A round of battle
+// takes an hour, and the clock keeps running from one battle to the next.
+
+pub const CARDS: u64 = 17
+pub const NO_CARD: u64 = 99
+pub const HOURS: u64 = 9
+
+pub fn hour_name(h: u64) -> str {
+    match h { 0 => "9 AM", 1 => "10 AM", 2 => "11 AM", 3 => "12 PM", 4 => "1 PM", 5 => "2 PM", 6 => "3 PM", 7 => "4 PM", _ => "5 PM" }
+}
+
+/// `from` and `to` are the hours it is on time. A passive card works by itself.
+@derive(Copy)
+pub struct Card { cost: i64, from: u64, to: u64, passive: bool, aim: Aim, color: u32 }
+
+pub fn card_name(id: u64) -> str {
+    match id {
+        0 => "Morning Meeting", 1 => "Lunch Time", 2 => "Coffee Break", 3 => "Reply All"
+        4 => "Fire Drill", 5 => "Per My Last Email", 6 => "PTO", 7 => "Overtime"
+        8 => "Perf Review", 9 => "Ergonomic Chair", 10 => "Happy Hour", 11 => "Two-Factor"
+        12 => "Annual Training", 13 => "Casual Friday", 14 => "Direct Deposit", 15 => "Close of Business", _ => "Maint. Window"
+    }
+}
+
+pub fn card_help(id: u64) -> str {
+    match id {
+        0 => "Bores all enemies: damage, and they may lose a turn."
+        1 => "Everybody eats. Heals the whole team."
+        2 => "Free refills. Gives the whole team bandwidth."
+        3 => "Thunder on all enemies. Please stop replying."
+        4 => "Fire on all enemies. This is not a drill."
+        5 => "Ice on one enemy. Extremely cold. Kind regards."
+        6 => "Revives and heals one ally. Taken without approval."
+        7 => "A giant hit that costs you a little HP."
+        8 => "Hits one enemy and ruins its DEF and ATK."
+        9 => "Always on: heals the wearer a little every hour."
+        10 => "Heals the team AND gives bandwidth. Two-drink limit."
+        11 => "Always on: the wearer takes less damage."
+        12 => "Dark damage to all enemies. Click Next. Click Next."
+        13 => "Always on: the wearer hits harder. Jeans allowed."
+        14 => "Always on: more budget and training per fight."
+        16 => "After hours: revives and heals the whole team."
+        _ => "Everything must go. Huge damage to all enemies."
+    }
+}
+
+pub fn card(id: u64) -> Card {
+    match id {
+        0 => Card { cost: 5, from: 0, to: 1, passive: false, aim: .AllFoes, color: 0xe8a83c }
+        1 => Card { cost: 6, from: 3, to: 4, passive: false, aim: .AllAllies, color: 0x5cb85c }
+        2 => Card { cost: 0, from: 1, to: 2, passive: false, aim: .AllAllies, color: 0x9a6a3c }
+        3 => Card { cost: 6, from: 2, to: 3, passive: false, aim: .AllFoes, color: 0xe8d03c }
+        4 => Card { cost: 7, from: 5, to: 6, passive: false, aim: .AllFoes, color: 0xe0483c }
+        5 => Card { cost: 6, from: 7, to: 8, passive: false, aim: .OneFoe, color: 0x4aa8e8 }
+        6 => Card { cost: 9, from: 6, to: 8, passive: false, aim: .OneAlly, color: 0x3cc0b0 }
+        7 => Card { cost: 4, from: 8, to: 8, passive: false, aim: .OneFoe, color: 0x8a4ae0 }
+        8 => Card { cost: 4, from: 4, to: 5, passive: false, aim: .OneFoe, color: 0xc06a9a }
+        9 => Card { cost: 0, from: 0, to: 8, passive: true, aim: .OneAlly, color: 0x708090 }
+        10 => Card { cost: 12, from: 8, to: 8, passive: false, aim: .AllAllies, color: 0xf07aa0 }
+        11 => Card { cost: 0, from: 0, to: 8, passive: true, aim: .OneAlly, color: 0x4a6ae0 }
+        12 => Card { cost: 10, from: 1, to: 3, passive: false, aim: .AllFoes, color: 0x5a3a7a }
+        13 => Card { cost: 0, from: 0, to: 8, passive: true, aim: .OneAlly, color: 0x3c7ac0 }
+        14 => Card { cost: 0, from: 0, to: 8, passive: true, aim: .OneAlly, color: 0x3ca050 }
+        16 => Card { cost: 18, from: 8, to: 8, passive: false, aim: .AllAllies, color: 0x40e0d0 }
+        _ => Card { cost: 16, from: 8, to: 8, passive: false, aim: .AllFoes, color: 0x202030 }
+    }
+}
+
+pub fn Game.hour(g: Game) -> u64 { g.clock % HOURS }
+
+pub fn Game.on_time(g: Game, id: u64) -> bool { let c = card(id); !c.passive && g.hour() >= c.from && g.hour() <= c.to }
+
+pub fn Game.has_cards(g: Game) -> bool { for n in g.cards { if n > 0 { return true } }; false }
+
+/// How many slots everyone's badge has.
+pub fn Game.slots_each(g: Game) -> u64 { if g.site >= 2 { 3 } else { 2 } }
+
+/// Cards earn a raise after 4 fights, and another after 14 and 30.
+pub fn Game.card_level(g: Game, id: u64) -> i64 {
+    let n = g.cards[id] - 1
+    if n < 4 { 1 } else if n < 14 { 2 } else if n < 30 { 3 } else { 4 }
+}
+
+/// Cards on this person's badge that can be played in battle.
+pub fn Game.hand(g: Game, kind: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..3 { let id = g.slots[kind * 3 + i]; if id < CARDS { if !card(id).passive { out.push(id) } } }
+    out
+}
+
+/// The level of a card this person is wearing, or 0.
+pub fn Game.wears(g: Game, kind: u64, id: u64) -> i64 {
+    for i in 0..3 { if g.slots[kind * 3 + i] == id { return g.card_level(id) } }
+    0
+}
+
+pub fn Game.owned(g: Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..CARDS { if g.cards[i] > 0 { out.push(i) } }
+    out
+}
+
+/// Who is wearing a card, as a slot number.
+pub fn Game.worn_at(g: Game, id: u64) -> u64 {
+    for i in 0..9 { if g.slots[i] == id { return i } }
+    NO_CARD
+}
+
+/// Put a card in a slot. If it was on another badge, the two swap.
+pub fn Game.wear(mut g: Game, slot: u64, id: u64) {
+    let was = g.worn_at(id)
+    if was < 9 { g.slots[was] = g.slots[slot] }
+    g.slots[slot] = id
+}
+
+/// Receive a card, and clip it to the first empty slot if there is one.
+pub fn Game.earn_card(mut g: Game, id: u64) {
+    if g.cards[id] > 0 { return }
+    g.cards[id] = 1
+    let extra = ""
+    let placed = false
+    for i in 0..g.slots_each() {
+        for h in g.party {
+            let at = h.kind * 3 + i
+            if !placed && g.slots[at] == NO_CARD { g.slots[at] = id; placed = true; extra = " ${g.who(h.kind)} clips it on." }
+        }
+    }
+    let c = card(id)
+    let when = if c.passive { "It is always on." } else if c.from == c.to { "It is ON TIME at ${hour_name(c.from)}." } else { "It is ON TIME from ${hour_name(c.from)} to ${hour_name(c.to)}." }
+    g.say("", "Got a Criteria card: ${card_name(id).upper()}! ${card_help(id)}")
+    g.say("", "$when$extra")
+}
+
+/// Play a card in battle.
+pub fn Game.punch(mut g: Game, who: u64, id: u64, target: u64, live: Vec<u64>) {
+    let c = card(id)
+    let h = g.party[who]
+    let name = g.who(h.kind)
+    if h.mp < c.cost { g.battle.note = "$name is out of bandwidth!"; return }
+    g.party[who].mp -= c.cost
+    let timely = g.on_time(id)
+    // Percent: a third more for every level, and double when on time.
+    let pct = (100 + 33 * (g.card_level(id) - 1)) * (if timely { 2 } else { 1 })
+    let might = std.num.max(h.atk, h.mag)
+    g.battle.note = if timely { "$name plays ${card_name(id).upper()}. Right ON TIME! Double effect!" } else { "$name plays ${card_name(id).upper()}!" }
+    g.battle.wait = 74
+    let all = match id { 0 => (7i64, Element.None), 3 => (13i64, Element.Thunder), 4 => (14i64, Element.Fire), 12 => (17i64, Element.Dark), 15 => (26i64, Element.Holy), _ => (0i64, Element.None) }
+    if all.0 > 0 {
+        for i in live { let _ = g.hurt_foe(i, might * all.0 / 10 * pct / 100 - g.battle.foes[i].def / 2, all.1, false) }
+    }
+    match id {
+        // Bosses only nod off if the meeting is at a proper time.
+        0 => { g.battle.bored = g.battle.round + (if timely { 1 } else { 0 }); g.battle.boss_bored = timely }
+        1 => for i in 0..g.party.len() { let n = g.party[i].max_hp * 26 / 100 * pct / 100; g.heal(i, n) }
+        2 => for i in 0..g.party.len() { g.refill(i, 14 * pct / 100) }
+        5 => { let _ = g.hurt_foe(target, might * 25 / 10 * pct / 100 - g.battle.foes[target].def / 2, .Ice, false) }
+        6 => {
+            if g.party[target].hp <= 0 { g.party[target].hp = 1 }
+            let n = g.party[target].max_hp * 55 / 100 * pct / 100
+            g.heal(target, n)
+        }
+        7 => {
+            let _ = g.hurt_foe(target, might * 34 / 10 * pct / 100 - g.battle.foes[target].def, .None, true)
+            g.party[who].hp = std.num.max(1, g.party[who].hp - h.max_hp / 10)
+        }
+        16 => for i in 0..g.party.len() {
+            if g.party[i].hp <= 0 { g.party[i].hp = 1 }
+            let n = g.party[i].max_hp * 40 / 100 * pct / 100
+            g.heal(i, n)
+        }
+        8 => {
+            let _ = g.hurt_foe(target, might * 13 / 10 * pct / 100, .None, true)
+            if g.battle.foes[target].def > 0 {
+                g.battle.foes[target].def = 0
+                g.battle.foes[target].atk = g.battle.foes[target].atk * 85 / 100
+            }
+        }
+        10 => for i in 0..g.party.len() {
+            let n = g.party[i].max_hp * 30 / 100 * pct / 100
+            g.heal(i, n)
+            g.refill(i, 10 * pct / 100)
+        }
+        _ => {}
+    }
+}
+
+priv fn Game.refill(mut g: Game, i: u64, amount: i64) {
+    if g.party[i].hp <= 0 { return }
+    g.party[i].mp = std.num.min(g.party[i].max_mp, g.party[i].mp + amount)
+    g.battle.pops.push(Pop { hero: true, who: i, value: amount, heal: true })
+    g.battle.fx.push(Fx { hero: true, who: i, element: .Holy, slash: false, heal: true })
+}
+
+/// Every card on a badge logs the fight. Returns news worth printing.
+pub fn Game.raises(mut g: Game) -> Vec<str> {
+    let news: Vec<str> = []
+    for i in 0..9 {
+        let id = g.slots[i]
+        if id >= CARDS { continue }
+        let was = g.card_level(id)
+        g.cards[id] += 1
+        if g.card_level(id) > was { news.push("${card_name(id)} got a raise! Now level ${g.card_level(id)}.") }
+    }
+    news
+}
+
+/// The card screen: `cursor` is a badge slot, and at depth 1 `sub` is a card.
+pub fn Game.cards_press(mut g: Game, b: Button) {
+    let each = g.slots_each()
+    let total = g.party.len() * each
+    let own = g.owned()
+    if g.depth == 0 {
+        if b == .Back { g.scene = .Menu; g.cursor = 1; g.note = ""; return }
+        g.cursor = match b {
+            .Left => if g.cursor % each == 0 { g.cursor + each - 1 } else { g.cursor - 1 }
+            .Right => if g.cursor % each == each - 1 { g.cursor + 1 - each } else { g.cursor + 1 }
+            .Up => (g.cursor + total - each) % total
+            .Down => (g.cursor + each) % total
+            _ => g.cursor
+        }
+        if b == .Ok && own.len() > 0 { g.depth = 1; g.sub = 0 }
+        return
+    }
+    if b == .Back { g.depth = 0; return }
+    g.sub = move_cursor(g.sub, b, own.len() + 1)
+    if b == .Ok {
+        let slot = g.party[g.cursor / each].kind * 3 + g.cursor % each
+        if g.sub == own.len() { g.slots[slot] = NO_CARD } else { g.wear(slot, own[g.sub]) }
+        g.depth = 0
+    }
+}

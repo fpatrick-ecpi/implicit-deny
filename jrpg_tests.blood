@@ -34,6 +34,23 @@ test "everyone and every chest can be reached on foot" {
     }
 }
 
+test "everything at every work site can be reached without using the elevators" {
+    for f in 0..FLOORS {
+        let g = ready()
+        let s = site_spots(f)
+        for k in 0..2 { g.closed[f * 2 + k] = 2 }
+        for r in site_rows(f) { assert r.len() == site_rows(f)[0].len() }
+        g.go(SITE_MAP + f, s[0].0, s[0].1)
+        // Wall up the ways out, so no route can cut through one.
+        for y in 0..g.rows.len() {
+            for t in ["4", "5", "6"] { g.rows[y] = g.rows[y].replace(t, "1") }
+        }
+        assert jrpg.bot.route(g, s[1].0, s[1].1, false).is_some()
+        for n in site_people(f) { assert jrpg.bot.route(g, n.x, n.y, true).is_some() }
+        for b in g.chests_here() { assert jrpg.bot.route(g, b.0, b.1, true).is_some() }
+    }
+}
+
 test "trees stop the hero and paths do not" {
     let g = ready()
     g.go(TOWN, 1, 1)
@@ -186,9 +203,31 @@ test "random button mashing never breaks the game" (seed: u64, mut random: std.T
 test "the game can be finished from the title screen" {
     let g = Game.new(2026)
     let t = jrpg.bot.Tally {}
-    while g.scene != .Ending && t.ticks < 400000 { jrpg.bot.drive(mut g, mut t) }
+    while g.scene != .Ending && t.ticks < 2400000 { jrpg.bot.drive(mut g, mut t) }
     assert g.scene == .Ending
     assert g.won && g.jallens_left() == 0
+}
+
+test "the opening story can be read or skipped" {
+    let c = Canvas.new()
+    for job in 0..JOBS { for n in 0..PAGES { assert rows_needed(c, page(n, "WWWWWWWW", job), 284) <= 3 } }
+    let read = Game.new(1)
+    read.begin()
+    read.open_story()
+    for n in 0..PAGES {
+        assert read.scene == .Story && read.cursor == n
+        // The first press shows the whole page; the second turns it.
+        read.press(.Ok)
+        assert read.scene == .Story && read.cursor == n
+        read.press(.Ok)
+    }
+    let skip = Game.new(1)
+    skip.begin()
+    skip.open_story()
+    skip.press(.Back)
+    // Both start the same game, with the same first conversation.
+    assert read.scene == .Talk && skip.scene == .Talk
+    assert read.line == 0 && skip.line == 0 && read.lines.len() == skip.lines.len() && read.lines.len() > 3
 }
 
 test "an account can be made for anyone" {
@@ -205,6 +244,8 @@ test "an account can be made for anyone" {
     g.press(.Right)
     g.press(.Ok)
     g.press(.Ok)
+    assert g.scene == .Story
+    g.press(.Back)
     assert g.scene == .Talk && g.name == "Zoe" && g.job == AUTOMATION && g.party[0].job == AUTOMATION && g.party[0].mag == 15
 }
 
@@ -272,6 +313,26 @@ test "everything said fits its window" {
             }
         }
     }
+    for f in 0..FLOORS {
+        for n in site_people(f) {
+            if n.id == 5 { continue }
+            for step in 0..5 {
+                g.go(n.map, n.x, n.y + 1)
+                g.scene = .World
+                g.face = .Up
+                g.favor[f / 3] = std.num.min(step, 3)
+                g.press(.Ok)
+                for l in g.lines { assert rows_needed(c, l.text, 284) <= 3 }
+            }
+        }
+        assert c.text_width(floor_name(f)) <= 280
+    }
+    for t in 0..TICKETS {
+        let q = trouble(t)
+        assert rows_needed(c, q.ask, 252) <= 3
+        for a in [q.a.clone(), q.b.clone(), q.c.clone()] { assert c.text_width(a) <= 236 }
+    }
+    for i in 0..CARDS { assert c.text_width(card_name(i)) <= 100 && c.text_width(card_help(i)) <= 284 }
     for i in 0..5 { assert c.text_width(item_help(i)) <= 280 }
     for i in 0..JOBS { assert c.text_width(job_help(i)) <= 280 && rows_needed(c, job_intro(i), 284) <= 3 }
     for i in 0..HAIRS { assert c.text_width(hair_name(i)) <= 120 }
@@ -279,7 +340,7 @@ test "everything said fits its window" {
         assert rows_needed(c, q.ask, 252) <= 3
         for a in [q.a.clone(), q.b.clone(), q.c.clone()] { assert c.text_width(a) <= 236 }
     }
-    for k in 0..8 {
+    for k in 0..55 {
         for n in 0..2 { assert c.text_width(foe_move(k, n)) <= 270 }
         for r in foe_art(k) { assert r.len() == foe_art(k)[0].len() }
     }
@@ -291,9 +352,9 @@ test "every role learns its own skills, and they fit the menu" {
     for job in 0..JOBS {
         let h = make_player(job)
         assert skills_of(h).len() > 0
-        for i in 0..8 { level_up(mut h) }
+        for i in 0..18 { level_up(mut h) }
         let known = skills_of(h)
-        assert known.len() >= 3 && known.len() <= 4
+        assert known.len() >= 5 && known.len() <= 6
         for id in known {
             assert !seen.contains(id) && c.text_width(skill_name(id)) <= 76
             seen.push(id)
@@ -325,7 +386,7 @@ test "hardcore never saves, even after starting over" {
     let g = Game.new(3)
     g.hardcore = true
     g.scene = .Menu
-    g.cursor = 1
+    g.cursor = 2
     g.press(.Ok)
     assert !g.want_save && g.note.len() > 0
     g.go(TOWN, 13, 8)
@@ -426,4 +487,143 @@ test "a friend can be summoned once a battle, and Spencer revives everyone" {
     g.press(.Down)
     g.press(.Ok)
     assert g.battle.phase == .Summons
+}
+
+test "a Criteria card is twice as good on time" {
+    let hits: Vec<i64> = []
+    for start in [HOURS + 7, HOURS + 2] {
+        let g = ready()
+        g.earn_card(5)
+        g.party[0].mp = 50
+        g.clock = start - 1
+        let foe = make_foe(KING)
+        foe.atk = 1
+        g.start_battle([foe], false)
+        run_ticks(mut g, 70, .None)
+        assert g.commands().len() == 5
+        g.press(.Up)
+        g.press(.Ok)
+        assert g.battle.phase == .Hand
+        g.press(.Ok)
+        g.press(.Ok)
+        g.party[1].atk = 0
+        g.press(.Ok)
+        g.press(.Ok)
+        let was = g.battle.foes[0].hp
+        while g.battle.fx.len() == 0 || !(g.battle.actor is .Some(o) && o.act == (Act.Punch { id: 5 })) { g.tick(.None) }
+        hits.push(g.battle.pops[0].value)
+    }
+    assert hits[0] > hits[1] * 3 / 2
+}
+
+test "cards swap between badges and can be taken off" {
+    let g = ready()
+    g.earn_card(0)
+    g.earn_card(1)
+    assert g.slots[0] == 0 && g.slots[3] == 1
+    g.wear(0, 1)
+    assert g.slots[0] == 1 && g.slots[3] == 0
+    g.scene = .Cards
+    g.cursor = 0
+    g.depth = 0
+    g.press(.Ok)
+    g.press(.Up)
+    g.press(.Ok)
+    assert g.slots[0] == NO_CARD && g.cards[1] > 0
+}
+
+test "a trouble ticket: wrong answers fight back, right ones close it" {
+    let g = ready()
+    g.go(SITE_MAP, 5, 5)
+    g.scene = .World
+    g.meet_ticket(0)
+    while g.scene == .Talk { g.press(.Ok) }
+    assert g.scene == .Quiz && g.fixing
+    g.cursor = (trouble(0).right + 1) % 3
+    g.press(.Ok)
+    while g.scene == .Talk { g.press(.Ok) }
+    assert g.scene == .Battle && g.closed[0] == 0
+    g.scene = .World
+    g.meet_ticket(0)
+    while g.scene == .Talk { g.press(.Ok) }
+    g.cursor = trouble(0).right
+    let was = g.gold
+    g.press(.Ok)
+    assert g.closed[0] == 2 && g.gold > was && !g.floor_done(0)
+    // The second ticket has to be fought before it can be read.
+    g.scene = .World
+    g.meet_ticket(1)
+    while g.scene == .Talk { g.press(.Ok) }
+    assert g.scene == .Battle && g.battle.rule == 101
+    for i in 0..g.battle.foes.len() { g.battle.foes[i].hp = 0 }
+    beat(mut g)
+    while g.scene == .Talk { g.press(.Ok) }
+    assert g.scene == .Quiz && g.closed[1] == 1
+    g.cursor = trouble(1).right
+    g.press(.Ok)
+    assert g.floor_done(0)
+}
+
+test "elevators and gates wait for the tickets" {
+    let g = ready()
+    let s = site_spots(0)
+    g.go(SITE_MAP, s[1].0, s[1].1)
+    run_ticks(mut g, 40, .Some(.Up))
+    assert g.map == SITE_MAP && g.scene == .Talk
+    g.closed[0] = 2
+    g.closed[1] = 2
+    g.scene = .World
+    run_ticks(mut g, 50, .Some(.Up))
+    assert g.map == SITE_MAP + 1
+    let b = site_spots(2)
+    g.go(SITE_MAP + 2, 5, 5)
+    assert g.blocked(b[9].0, b[9].1 + 1)
+    g.closed[4] = 2
+    g.closed[5] = 2
+    assert !g.blocked(b[9].0, b[9].1 + 1)
+}
+
+test "Headquarters is a climb, and Leadership is at the top" {
+    let g = ready()
+    g.site = SITES
+    g.briefed = true
+    g.beat_robbs = true
+    g.go(TOWN, 19, 5)
+    g.fade = 0
+    g.scene = .World
+    g.face = .Up
+    g.press(.Ok)
+    while g.scene == .Talk { g.press(.Ok) }
+    assert g.map == SITE_MAP + TOWER * 3
+    g.start_battle([make_foe(SUPER + 12)], false)
+    g.battle.rule = 212
+    beat(mut g)
+    assert g.supers[12] && g.map == SITE_MAP + TOWER * 3
+    g.go(SITE_MAP + TOWER * 3 + 2, 5, 5)
+    g.start_battle([make_foe(boss_kind(TOWER))], false)
+    beat(mut g)
+    assert g.map == HQ && g.site == AREAS && !g.won
+    let .Some(back) = unpack(pack(g)) else { assert false; return }
+    assert pack(back) == pack(g)
+}
+
+test "beating a site boss brings a card, a ride home and the next site" {
+    let g = ready()
+    g.met_elder = true
+    assert !g.ride_ready()
+    for i in 0..3 { g.gone[i] = true }
+    g.party.push(make_hero(2))
+    assert g.ride_ready()
+    g.arms = true
+    for s in 0..SITES {
+        g.go(SITE_MAP + area(s) * 3 + 2, 5, 5)
+        g.start_battle([make_foe(boss_kind(area(s)))], false)
+        beat(mut g)
+        assert g.site == s + 1 && g.map == TOWN && g.scene == .Talk
+        if s == 2 { assert !g.ride_ready() && !g.arms && g.slots_each() == 3 }
+        if s >= 2 { for i in 0..JALLENS { g.gone[i] = true } }
+    }
+    assert !g.ride_ready() && g.owned().len() == 8
+    let .Some(back) = unpack(pack(g)) else { assert false; return }
+    assert pack(back) == pack(g) && back.site == SITES && back.owned().len() == 8
 }

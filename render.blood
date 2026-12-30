@@ -20,12 +20,14 @@ pub fn render(g: Game, mut c: Canvas) {
     match g.scene {
         .Title => draw_title(g, mut c)
         .Create => draw_create(g, mut c)
+        .Story => draw_story(g, mut c)
         .Ending => draw_ending(g, mut c)
         .Battle => draw_battle(g, mut c)
         _ => {
             draw_world(g, mut c)
             if g.scene == .Talk { draw_talk(g, mut c) }
             if g.scene == .Menu { draw_menu(g, mut c) }
+            if g.scene == .Cards { draw_cards(g, mut c) }
             if g.scene == .Quiz { draw_quiz(g, mut c) }
             if g.scene == .Shop { draw_shop(g, mut c) }
         }
@@ -127,21 +129,22 @@ fn draw_create(g: Game, mut c: Canvas) {
 
 fn draw_quiz(g: Game, mut c: Canvas) {
     let all = questions()
-    if g.quiz >= all.len() { return }
+    if !g.fixing && g.quiz >= all.len() { return }
+    let q = if g.fixing { trouble(g.target) } else { Question { ask: all[g.quiz].ask.clone(), a: all[g.quiz].a.clone(), b: all[g.quiz].b.clone(), c: all[g.quiz].c.clone(), right: 0, quip: "" } }
     c.tint(0, 0, 320, 208, 0x05060f, 130)
     c.window(20, 16, 280, 20)
-    let _ = c.text(30, 22, "PORTS, PROTOCOLS & SERVICES", GOLD)
-    c.text_right(290, 22, "${g.quiz + 1} of ${all.len()}", DIM)
+    let _ = c.text(30, 22, if g.fixing { "TROUBLE TICKET" } else { "PORTS, PROTOCOLS & SERVICES" }, GOLD)
+    c.text_right(290, 22, if g.fixing { "#${4700 + g.target * 13}" } else { "${g.quiz + 1} of ${all.len()}" }, DIM)
     c.window(20, 42, 280, 124)
-    draw_wrapped(mut c, 34, 54, 252, all[g.quiz].ask, 999)
+    draw_wrapped(mut c, 34, 54, 252, q.ask, 999)
     for i in 0..3 {
         let y = 92 + i.to_i64() * 20
-        let words = match i { 0 => all[g.quiz].a.clone(), 1 => all[g.quiz].b.clone(), _ => all[g.quiz].c.clone() }
+        let words = match i { 0 => q.a.clone(), 1 => q.b.clone(), _ => q.c.clone() }
         let _ = c.text(56, y, words, if g.cursor == i { GOLD } else { CREAM })
         if g.cursor == i { pointer(g, mut c, 42, y) }
     }
     c.window(20, 172, 280, 24)
-    c.text_mid(180, "Each right answer earns $$25.  ${if g.touch { "Back" } else { "Esc" }} to leave.", DIM)
+    c.text_mid(180, if g.fixing { "Pick the fix. A wrong one gets ESCALATED." } else { "Each right answer earns $$25.  ${if g.touch { "Back" } else { "Esc" }} to leave." }, DIM)
 }
 
 fn draw_ending(g: Game, mut c: Canvas) {
@@ -252,6 +255,7 @@ fn rack(mut c: Canvas, x: i64, y: i64, v: i64, time: i64) {
 fn draw_tile(g: Game, mut c: Canvas, t: u8, tx: i64, ty: i64, x: i64, y: i64) {
     let v = speck(tx, ty, 100)
     let time = g.time.to_i64()
+    if t >= '1' && t <= '7' { site_tile(g, mut c, t, tx, ty, x, y); return }
     match t {
         'Z' => {
             // Almost a wall. A small green prompt gives it away.
@@ -456,7 +460,7 @@ fn draw_person(mut c: Canvas, look: u64, x: i64, y: i64, face: Button, foot: u64
 }
 
 fn draw_world(g: Game, mut c: Canvas) {
-    c.fill(0, 0, 320, 208, if g.map == CAVE || g.map == LAIR { 0x1c1a2c } else { 0x1f5a34 })
+    c.fill(0, 0, 320, 208, if g.map >= SITE_MAP { site_palette(g.floor() / 3).wall } else if g.map == CAVE || g.map == LAIR { 0x1c1a2c } else { 0x1f5a34 })
     let done = (STRIDE - g.stride).to_i64()
     let whole = STRIDE.to_i64()
     let px = if g.stride == 0 { g.x.to_i64() * 16 } else { g.from_x.to_i64() * 16 + (g.x.to_i64() - g.from_x.to_i64()) * 16 * done / whole }
@@ -477,15 +481,12 @@ fn draw_world(g: Game, mut c: Canvas) {
             cottage(mut c, door, (door - 1) * 16 - cam_x, 32 - cam_y, g.time.to_i64())
         }
     }
-    let boxes = chests()
-    for i in 0..boxes.len() {
-        if boxes[i].map == g.map {
-            c.sprite(chest_art(g.opened[i]), boxes[i].x.to_i64() * 16 - cam_x - 4, boxes[i].y.to_i64() * 16 - cam_y + 5, Stamp { half: true })
-        }
+    for box in g.chests_here() {
+        c.sprite(chest_art(box.2), box.0.to_i64() * 16 - cam_x - 4, box.1.to_i64() * 16 - cam_y + 5, Stamp { half: true })
     }
     // Draw people behind the hero first, then the hero, then people in front.
     for pass in 0..2 {
-        for n in npcs() {
+        for n in g.people() {
             if !g.npc_shown(n) || (n.y > g.y) != (pass == 1) { continue }
             let x = n.x.to_i64() * 16 - cam_x
             let y = n.y.to_i64() * 16 - cam_y
@@ -500,6 +501,20 @@ fn draw_world(g: Game, mut c: Canvas) {
                 c.tint(x - 2, y + 11, 20, 5, 0x05060f, 110)
                 c.tint(x - 6, y - 6, 28, 22, 0xff3040, (20 + beat * 8).to_u32())
                 c.sprite(foe_art(JALLEN), x - 4, y - 5 - (if beat == 0 { 1 } else { 0 }), Stamp { half: true })
+            } else if n.look == 21 {
+                ticket_stand(g, mut c, x, y, g.closed[n.id - 100] == 2)
+            } else if n.look == 24 {
+                let art = foe_art(boss_kind(n.id - 260))
+                c.tint(x - 8, y - 8, 32, 26, 0xff3040, (30 + g.time / 10 % 5 * 10).to_u32())
+                c.sprite(art, x + 8 - art[0].len().to_i64(), y + 15 - art.len().to_i64(), Stamp { half: true })
+            } else if n.look == 25 {
+                vending(g, mut c, x, y)
+            } else if n.look == 26 {
+                let art = foe_art(super_kind(n.id - 270))
+                c.tint(x - 5, y - 6, 26, 24, 0xffb030, (30 + g.time / 10 % 5 * 10).to_u32())
+                c.sprite(art, x + 8 - art[0].len().to_i64(), y + 15 - art.len().to_i64(), Stamp { half: true, wash: 0xffb030, wash_t: 30 })
+            } else if n.look == 23 {
+                shuttle(g, mut c, x, y)
             } else if n.look == 11 {
                 c.sprite(foe_art(KING), x - 8, y - 14, Stamp { half: true })
             } else {
@@ -511,7 +526,7 @@ fn draw_world(g: Game, mut c: Canvas) {
             draw_person(mut c, 0, px - cam_x + 2, py - cam_y, g.face, foot)
         }
     }
-    if g.map == CAVE {
+    if g.map == CAVE || (g.map >= SITE_MAP && g.floor() / 3 is 0 | 2) {
         // Lamplight: darker the further from the hero.
         for y in 0..52i64 {
             for x in 0..80i64 {
@@ -582,11 +597,11 @@ fn pointer(g: Game, mut c: Canvas, x: i64, y: i64) {
 
 fn draw_menu(g: Game, mut c: Canvas) {
     c.tint(0, 0, 320, 208, 0x05060f, 110)
-    c.window(10, 12, 84, 54)
-    let names = ["Items", "Save", "Close"]
-    for i in 0..3 {
-        let _ = c.text(30, 21 + i.to_i64() * 13, names[i], if g.depth == 0 && g.cursor == i { GOLD } else { CREAM })
-        if g.depth == 0 && g.cursor == i { pointer(g, mut c, 20, 21 + i.to_i64() * 13) }
+    c.window(10, 6, 84, 62)
+    let names = ["Items", "Criteria", "Save", "Close"]
+    for i in 0..4 {
+        let _ = c.text(30, 13 + i.to_i64() * 13, names[i], if g.depth == 0 && g.cursor == i { GOLD } else { CREAM })
+        if g.depth == 0 && g.cursor == i { pointer(g, mut c, 20, 13 + i.to_i64() * 13) }
     }
     c.window(10, 70, 84, 30)
     let _ = c.text(20, 81, "Budget", DIM)
@@ -629,13 +644,13 @@ fn draw_shop(g: Game, mut c: Canvas) {
         let y = 50 + i.to_i64() * 14
         let sold = (i == 3 && g.arms) || (i == 4 && g.cloaks)
         let color = if sold { DIM } else if g.cursor == i { GOLD } else { CREAM }
-        let _ = c.text(82, y, item_name(i), color)
-        c.text_right(248, y, if sold { "Sold" } else { "${item_price(i)}" }, color)
+        let _ = c.text(82, y, if i >= 3 { gear_name(i, g.site / 2) } else { item_name(i) }, color)
+        c.text_right(248, y, if sold { "Sold" } else { "${g.price(i)}" }, color)
         if i < 3 { c.text_right(212, y, "x${g.items[i]}", DIM) }
         if g.cursor == i { pointer(g, mut c, 70, y) }
     }
     c.window(30, 130, 260, 34)
-    c.text_mid(144, if g.note.len() > 0 { g.note.clone() } else { item_help(g.cursor) }, CREAM)
+    c.text_mid(144, if g.note.len() > 0 { g.note.clone() } else if g.cursor == 3 { "Whole team: ATK +${gear_gain(g.site / 2).0}, MAG +${gear_gain(g.site / 2).1}. Click. Nice." } else if g.cursor == 4 { "Whole team: DEF +${gear_gain(g.site / 2).2}. Not stylish. Very grounded." } else { item_help(g.cursor) }, CREAM)
 }
 
 /// Where the middle of a monster stands.
@@ -656,20 +671,20 @@ fn draw_foe(g: Game, mut c: Canvas, i: u64) {
     if f.hp <= 0 && f.flash == 0 { return }
     let art = foe_art(f.kind)
     let (cx, foot) = foe_spot(g.battle, i)
-    let size: i64 = if (f.kind == KING || f.kind == ROBBS) { 3 } else { 2 }
+    let size: i64 = if (is_big(f.kind) && f.kind != SOLUTION) { 3 } else { 2 }
     let w = art[0].len().to_i64() * 2 * size
     let h = art.len().to_i64() * size
     let acting = g.battle.actor is .Some(o) && !o.hero && o.who == i && g.battle.wait > 24
     let hop = if acting { 10 } else { 0 }
-    let floats = f.kind == BAT || f.kind == GLOOM
+    let floats = f.kind == BAT || f.kind == GLOOM || f.kind == 13 || f.kind == 14 || f.kind == 21 || f.kind == 43 || f.kind == 32 || f.kind == 33 || f.kind == 40
     let beat = (g.time / 10 + i * 3) % 6
     let bob = if floats { (if beat > 3 { 6 - beat } else { beat }).to_i64() + 8 } else if beat < 3 { 0 } else { 1 }
     let x = cx - w / 2 + hop
-    let y = foot + 24 - h - bob + (if (f.kind == KING || f.kind == ROBBS) { 30 } else { 0 })
-    let ground = foot + 24 + (if (f.kind == KING || f.kind == ROBBS) { 30 } else { 0 })
+    let y = foot + 24 - h - bob + (if (is_big(f.kind) && f.kind != SOLUTION) { 30 } else { 0 })
+    let ground = foot + 24 + (if (is_big(f.kind) && f.kind != SOLUTION) { 30 } else { 0 })
     c.tint(cx - w / 3 + hop, ground - 3, w * 2 / 3, 5, 0x05060f, 110)
-    let wash: u32 = if f.hp <= 0 { 0xff3040 } else if f.flash > 0 { 0xffffff } else if g.battle.enraged { 0xff3020 } else { 0 }
-    let amount: u32 = if f.hp <= 0 { 200 } else if f.flash / 4 % 2 == 1 { 200 } else if f.flash == 0 && g.battle.enraged { 45 } else { 0 }
+    let wash: u32 = if f.hp <= 0 { 0xff3040 } else if f.flash > 0 { 0xffffff } else if g.battle.enraged { 0xff3020 } else if f.kind == 28 { 0xc09030 } else if f.kind == 41 { 0x30a090 } else if f.kind == 42 { 0xc04090 } else if is_super(f.kind) { 0xffb030 } else { 0 }
+    let amount: u32 = if f.hp <= 0 { 200 } else if f.flash / 4 % 2 == 1 { 200 } else if f.flash == 0 && (g.battle.enraged || f.kind == 28 || f.kind == 41 || f.kind == 42) { 60 } else if f.flash == 0 && (is_super(f.kind)) { 30 } else { 0 }
     c.sprite(art, x, y, Stamp { half: true, scale: size, wash, wash_t: amount })
     if f.kind == JALLEN && f.hp > 0 { let _ = c.text(x + 15, y + 28, "ANY", 0xc02030) }
     if g.battle.phase == .PickFoe && g.battle.list == i {
@@ -770,11 +785,11 @@ fn draw_fx(g: Game, mut c: Canvas, f: Fx) {
 }
 
 fn draw_battle(g: Game, mut c: Canvas) {
-    if g.map == CAVE || g.map == HQ || g.map == LAIR { vault(g, mut c) } else { landscape(g, mut c) }
+    if g.map >= SITE_MAP { workplace(g, mut c) } else if g.map == CAVE || g.map == HQ || g.map == LAIR { vault(g, mut c) } else { landscape(g, mut c) }
     for i in 0..g.battle.foes.len() { draw_foe(g, mut c, g.battle.foes.len() - 1 - i) }
     for i in 0..g.party.len() { draw_party_member(g, mut c, i) }
     for f in g.battle.fx { draw_fx(g, mut c, f) }
-    if g.battle.actor is .Some(o) && g.battle.wait > 0 { if o.act is .Summon { id } { draw_summon(g, mut c, id) } }
+    if g.battle.actor is .Some(o) && g.battle.wait > 0 { if o.act is .Summon { id } { draw_summon(g, mut c, id) } else if o.act is .Punch { id } { draw_punch(g, mut c, id) } }
     for p in g.battle.pops {
         let (x, y) = if p.hero { let (hx, hy) = hero_spot(g, p.who); (hx + 12, hy) } else { let (fx, fy) = foe_spot(g.battle, p.who); (fx, fy - 12) }
         let rise = std.num.min(p.age.to_i64(), 16)
@@ -789,6 +804,84 @@ fn draw_battle(g: Game, mut c: Canvas) {
         c.fill(142, 11, 100 * g.battle.foes[0].hp / g.battle.foes[0].max_hp, 5, RED)
     }
     draw_battle_panel(g, mut c)
+}
+
+/// A punch card, drawn `w` wide, with its colour across the top.
+fn time_card(mut c: Canvas, x: i64, y: i64, id: u64) {
+    c.fill(x, y, 10, 12, 0x0b0d22)
+    c.fill(x + 1, y + 1, 8, 10, 0xf4ead0)
+    c.fill(x + 1, y + 1, 8, 3, card(id).color)
+    for i in 0..3i64 { c.fill(x + 2 + (id.to_i64() * 3 + i * 5) % 6, y + 5 + i * 2, 1, 1, 0x4a4238) }
+}
+
+fn draw_punch(g: Game, mut c: Canvas, id: u64) {
+    let t = 74 - std.num.min(g.battle.wait, 74).to_i64()
+    let name = card_name(id)
+    let w = c.text_width(name) + 24
+    let x = 160 - w / 2
+    let y = std.num.min(t * 5, 60) - 22
+    c.fill(x - 1, y - 1, w + 2, 52, 0x0b0d22)
+    c.fill(x, y, w, 50, 0xf4ead0)
+    c.fill(x, y, w, 16, card(id).color)
+    let _ = c.text(x + 12, y + 5, name, 0xffffff)
+    for i in 0..(w / 8 - 2) { c.fill(x + 10 + i * 8, y + 22, 3, 5, if (i + id.to_i64()) % 3 == 0 { 0x3a342c } else { 0xd8ccb0 }) }
+    let _ = c.text(x + 12, y + 35, "IN ${hour_name(g.hour())}", 0x7a5a3a)
+    if t > 20 && g.on_time(id) {
+        let s = "ON TIME"
+        let sw = c.text_width(s) + 10
+        c.fill(160 - sw / 2, y + 42, sw, 15, 0xc02838)
+        c.fill(161 - sw / 2, y + 43, sw - 2, 13, 0xfff0e0)
+        c.text_mid(y + 46, s, 0xc02838)
+    }
+}
+
+fn draw_cards(g: Game, mut c: Canvas) {
+    c.tint(0, 0, 320, 208, 0x05060f, 150)
+    let each = g.slots_each()
+    c.window(8, 6, 144, 160)
+    let _ = c.text(18, 13, "BADGES", GOLD)
+    for i in 0..g.party.len() {
+        let h = g.party[i]
+        let y = 28 + i.to_i64() * 46
+        c.sprite(person_front(), 16, y + 6, Stamp { look: h.kind, half: true })
+        let _ = c.text(34, y, g.who(h.kind), CREAM)
+        for k in 0..each {
+            let at = i * each + k
+            let id = g.slots[h.kind * 3 + k]
+            let yy = y + 10 + k.to_i64() * 11
+            let lit = g.cursor == at
+            if lit && g.depth == 0 { pointer(g, mut c, 26, yy) }
+            if id < CARDS { c.fill(36, yy + 1, 5, 6, card(id).color) }
+            let _ = c.text(45, yy, if id < CARDS { card_name(id) } else { "- empty -" }, if lit { GOLD } else if id < CARDS { CREAM } else { DIM })
+        }
+    }
+    let own = g.owned()
+    c.window(156, 6, 156, 160)
+    let _ = c.text(166, 13, "CRITERIA", GOLD)
+    c.text_right(302, 13, "${own.len()} of $CARDS", DIM)
+    // Nine rows at a time, following the cursor.
+    let top: u64 = if g.depth == 1 && g.sub > 8 { g.sub - 8 } else { 0 }
+    for r in 0..9 {
+        let i = top + r
+        if i > own.len() || (i == own.len() && g.depth == 0) { continue }
+        let y = 28 + r.to_i64() * 14
+        let lit = g.depth == 1 && g.sub == i
+        if lit { pointer(g, mut c, 162, y + 2) }
+        if i == own.len() { let _ = c.text(188, y + 2, "Take it off", if lit { GOLD } else { DIM }); continue }
+        time_card(mut c, 173, y, own[i])
+        let worn = g.worn_at(own[i]) < 9
+        let _ = c.text(188, y + 2, card_name(own[i]), if lit { GOLD } else if worn { DIM } else { CREAM })
+        c.text_right(304, y + 2, "L${g.card_level(own[i])}", MINT)
+    }
+    c.window(8, 170, 304, 32)
+    let shown: u64 = if g.depth == 1 { if g.sub < own.len() { own[g.sub] } else { NO_CARD } } else { g.slots[g.party[g.cursor / each].kind * 3 + g.cursor % each] }
+    if shown < CARDS {
+        let k = card(shown)
+        let _ = c.text(18, 176, card_help(shown), CREAM)
+        let when = if k.passive { "Always on" } else if k.from == k.to { "ON TIME ${hour_name(k.from)}" } else { "ON TIME ${hour_name(k.from)} to ${hour_name(k.to)}" }
+        let _ = c.text(18, 188, when, 0xffd98a)
+        if !k.passive { c.text_right(302, 188, "${k.cost} BW", 0xa8d0ff) }
+    } else { let _ = c.text(18, 182, if g.depth == 0 { "An empty slot. Choose it to clip on a card." } else { "Leave this slot empty." }, DIM) }
 }
 
 /// A friend arrives, very large.
@@ -843,7 +936,7 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
     for i in 0..g.party.len() {
         let h = g.party[i]
         let y = 149 + i.to_i64() * 18
-        let active = b is .Command | .Skills | .Items | .Summons | .PickFoe | .PickAlly && g.battle.turn == i
+        let active = b is .Command | .Skills | .Items | .Summons | .Hand | .PickFoe | .PickAlly && g.battle.turn == i
         let _ = c.text(148, y, g.who(h.kind), if h.hp <= 0 { RED } else if active { GOLD } else { CREAM })
         let low = h.hp * 4 < h.max_hp
         c.text_right(242, y, "${h.hp}/${h.max_hp}", if low { RED } else { CREAM })
@@ -853,25 +946,43 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
     }
     match b {
         .Command => {
-            let names: Vec<str> = ["Attack", "Skill", "Item", "Run"]
-            let step: i64 = if g.friends().len() > 0 { names.push("Summon"); 11 } else { 13 }
-            for i in 0..names.len() {
-                let y = 148 + i.to_i64() * step
-                let _ = c.text(26, y, names[i], if g.battle.cursor == i { GOLD } else { CREAM })
-                if g.battle.cursor == i { pointer(g, mut c, 14, y) }
+            let list = g.commands()
+            for i in 0..list.len() {
+                let name = match list[i] { 0 => "Attack", 1 => "Skill", 2 => "Item", 3 => "Run", 4 => "Summon", _ => "Criteria" }
+                // The extras sit in a second column.
+                let x: i64 = if i < 4 { 26 } else { 82 }
+                let y = if i < 4 { 148 + i.to_i64() * 13 } else { 174 + (i.to_i64() - 4) * 13 }
+                let _ = c.text(x, y, name, if g.battle.cursor == i { GOLD } else { CREAM })
+                if g.battle.cursor == i { pointer(g, mut c, x - 12, y) }
             }
+            if g.has_cards() { c.text_right(128, 159, hour_name(g.hour()), 0xffd98a) }
             c.text_right(128, 148, g.who(g.party[g.battle.turn].kind), DIM)
         }
         .Skills => {
             let known = g.battle_skills()
-            for i in 0..known.len() {
-                let y = 148 + i.to_i64() * 13
+            // Four rows at a time, following the cursor.
+            let top: u64 = if g.battle.list > 3 { g.battle.list - 3 } else { 0 }
+            for i in top..std.num.min(known.len(), top + 4) {
+                let y = 148 + (i - top).to_i64() * 13
                 let s = skill(known[i])
                 let color = if s.cost > g.party[g.battle.turn].mp { DIM } else if g.battle.list == i { GOLD } else { CREAM }
                 let _ = c.text(26, y, skill_name(known[i]), color)
                 c.text_right(126, y, "${s.cost} BW", color)
                 if g.battle.list == i { pointer(g, mut c, 14, y) }
             }
+        }
+        .Hand => {
+            let hand = g.hand(g.party[g.battle.turn].kind)
+            for i in 0..hand.len() {
+                let y = 147 + i.to_i64() * 13
+                let k = card(hand[i])
+                let color = if k.cost > g.party[g.battle.turn].mp { DIM } else if g.battle.list == i { GOLD } else { CREAM }
+                let _ = c.text(20, y, card_name(hand[i]), color)
+                c.text_right(130, y, "${k.cost}", color)
+                if g.battle.list == i { pointer(g, mut c, 9, y) }
+            }
+            let _ = c.text(9, 192, "Now ${hour_name(g.hour())}", 0xffd98a)
+            if g.on_time(hand[g.battle.list]) { c.text_right(130, 192, "ON TIME!", if g.time / 12 % 2 == 0 { MINT } else { 0xffffff }) }
         }
         .Summons => {
             let who = g.friends()

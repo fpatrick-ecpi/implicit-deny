@@ -9,7 +9,7 @@ pub fn Game.start_battle(mut g: Game, move foes: Vec<Foe>, boss: bool) {
     b.note = if boss { "BHA LEADERSHIP schedules a meeting. With VIOLENCE." } else if foes.len() > 1 { "Unauthorized traffic! They got in through ANY ANY!" } else { "${foe_name(foes[0].kind)} appears on the network!" }
     b.foes = move foes
     // Daemon Ghoulsby has already been through the logs.
-    if g.daemon > 0 { for i in 0..b.foes.len() { if b.foes[i].kind >= JALLEN { b.foes[i].hp -= b.foes[i].max_hp / 5 } } }
+    if g.daemon > 0 { for i in 0..b.foes.len() { if b.foes[i].kind == JALLEN || is_big(b.foes[i].kind) { b.foes[i].hp -= b.foes[i].max_hp / 5 } } }
     b.boss = boss
     b.wait = 60
     g.battle = move b
@@ -31,10 +31,23 @@ fn living_foes(b: Battle) -> Vec<u64> {
 
 pub fn Game.battle_skills(g: Game) -> Vec<u64> { skills_of(g.party[g.battle.turn]) }
 
+/// What the battle menu offers right now: attack, skill, item, run, summon, Criteria.
+pub fn Game.commands(g: Game) -> Vec<u64> {
+    let out: Vec<u64> = [0, 1, 2, 3]
+    if g.friends().len() > 0 { out.push(4) }
+    if g.battle.turn < g.party.len() { if g.hand(g.party[g.battle.turn].kind).len() > 0 { out.push(5) } }
+    out
+}
+
 priv fn Game.begin_round(mut g: Game) {
     g.battle.orders.clear()
     g.battle.next = 0
     g.battle.round += 1
+    g.clock += 1
+    for i in 0..g.party.len() {
+        let comfy = g.wears(g.party[i].kind, 9)
+        if comfy > 0 && g.party[i].hp > 0 { g.party[i].hp = std.num.min(g.party[i].max_hp, g.party[i].hp + g.party[i].max_hp * (3 + 2 * comfy) / 100) }
+    }
     g.battle.turn = g.first_ready(0)
     g.battle.cursor = 0
     g.battle.phase = .Command
@@ -85,13 +98,15 @@ priv fn Game.meddle(mut g: Game) {
 pub fn Game.battle_press(mut g: Game, b: Button) {
     match g.battle.phase {
         .Command => {
-            g.battle.cursor = move_cursor(g.battle.cursor, b, if g.friends().len() > 0 { 5 } else { 4 })
+            let list = g.commands()
+            g.battle.cursor = move_cursor(g.battle.cursor, b, list.len())
             if b == .Ok {
-                match g.battle.cursor {
+                match list[g.battle.cursor] {
                     0 => g.aim_at_foes(.Attack)
                     1 => { g.battle.phase = .Skills; g.battle.list = 0 }
                     2 => { g.battle.phase = .Items; g.battle.list = 0 }
                     4 => { g.battle.phase = .Summons; g.battle.list = 0 }
+                    5 => { g.battle.phase = .Hand; g.battle.list = 0 }
                     _ => g.give_order(.Run, 0)
                 }
             }
@@ -114,6 +129,21 @@ pub fn Game.battle_press(mut g: Game, b: Button) {
                     .OneFoe => g.aim_at_foes(.Cast { id })
                     .OneAlly => { g.battle.pending = .Cast { id }; g.battle.phase = .PickAlly; g.battle.list = g.battle.turn }
                     _ => g.give_order(.Cast { id }, 0)
+                }
+            }
+        }
+        .Hand => {
+            let hand = g.hand(g.party[g.battle.turn].kind)
+            g.battle.list = move_cursor(g.battle.list, b, hand.len())
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok {
+                let id = hand[g.battle.list]
+                let c = card(id)
+                if c.cost > g.party[g.battle.turn].mp { return }
+                match c.aim {
+                    .OneFoe => g.aim_at_foes(.Punch { id })
+                    .OneAlly => { g.battle.pending = .Punch { id }; g.battle.phase = .PickAlly; g.battle.list = 0 }
+                    _ => g.give_order(.Punch { id }, 0)
                 }
             }
         }
@@ -181,7 +211,7 @@ priv fn Game.foe_orders(mut g: Game) {
         if f.hp <= 0 { continue }
         let turns: u64 = if g.battle.enraged { 2 } else { 1 }
         for k in 0..turns {
-            let act: Act = if f.kind >= KING && g.battle.round % 3 == 0 && k == 0 { .Wave } else if f.kind == JALLEN && g.battle.round % 3 == 2 && g.battle.foes.len() < 3 { .Permit } else { .Attack }
+            let act: Act = if is_big(f.kind) && g.battle.round % 3 == 0 && k == 0 { .Wave } else if f.kind == JALLEN && g.battle.round % 3 == 2 && g.battle.foes.len() < 3 { .Permit } else { .Attack }
             let spd = f.spd * 4 + g.roll(12).to_i64() - k.to_i64() * 24
             let target = g.roll(g.party.len())
             g.battle.orders.push(Order { hero: false, who: i, act, target, spd })
@@ -243,7 +273,7 @@ priv fn Game.vary(mut g: Game, base: i64) -> i64 {
     std.num.max(1, base * (88 + g.roll(25).to_i64()) / 100)
 }
 
-priv fn Game.hurt_foe(mut g: Game, i: u64, base: i64, element: Element, slash: bool) -> bool {
+pub fn Game.hurt_foe(mut g: Game, i: u64, base: i64, element: Element, slash: bool) -> bool {
     let weak = element != .None && element == g.battle.foes[i].weak
     let hit = g.vary(if weak { base * 8 / 5 } else { base })
     g.battle.foes[i].hp = std.num.max(0, g.battle.foes[i].hp - hit)
@@ -253,7 +283,7 @@ priv fn Game.hurt_foe(mut g: Game, i: u64, base: i64, element: Element, slash: b
     weak
 }
 
-priv fn Game.heal(mut g: Game, i: u64, amount: i64) {
+pub fn Game.heal(mut g: Game, i: u64, amount: i64) {
     if g.party[i].hp <= 0 { return }
     g.party[i].hp = std.num.min(g.party[i].max_hp, g.party[i].hp + amount)
     g.battle.pops.push(Pop { hero: true, who: i, value: amount, heal: true })
@@ -276,7 +306,8 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
             let crit = g.roll(if rogue { 4 } else { 14 }) == 0
             // Automation never swings anything. It runs a script.
             let might = if h.kind == 0 && h.job == AUTOMATION { std.num.max(h.atk, h.mag * 9 / 10) } else { h.atk }
-            let base = std.num.max(1, might * 3 / 2 - g.battle.foes[target].def)
+            let jeans = g.wears(h.kind, 13)
+            let base = std.num.max(1, might * 3 / 2 - g.battle.foes[target].def) * (if jeans > 0 { 110 + 10 * jeans } else { 100 }) / 100
             let blow = if crit { base * 2 } else { base }
             if monk {
                 // Two quick hits; the second finds someone else if the first was enough.
@@ -316,7 +347,7 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
             let before = g.party[o.target].hp
             if g.use_item(id, o.target) {
                 g.battle.note = "$name uses ${item_name(id)}."
-                let gain = if id == ETHER { 20 } else { g.party[o.target].hp - before }
+                let gain = if id == ETHER { std.num.max(20, g.party[o.target].max_mp / 4) } else { g.party[o.target].hp - before }
                 g.battle.pops.push(Pop { hero: true, who: o.target, value: gain, heal: true })
                 g.battle.fx.push(Fx { hero: true, who: o.target, element: .Holy, slash: false, heal: true })
             } else {
@@ -325,6 +356,7 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
         }
         .Run => {
             if g.battle.foes[0].kind == ROBBS { g.battle.note = "Your transfer request has been DENIED."; return }
+            if g.battle.foes[0].kind >= SITE_BOSS && is_big(g.battle.foes[0].kind) { g.battle.note = "The gate locked behind you. Badge access only."; return }
             if g.battle.boss { g.battle.note = "This meeting is mandatory. You cannot leave."; return }
             if g.roll(100) < 85 || (g.party[0].hp > 0 && g.party[0].job == FIREWALL) {
                 g.battle.note = "Ticket closed as 'user error'. You got away!"
@@ -333,6 +365,7 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
                 g.battle.note = "The change board denied your escape!"
             }
         }
+        .Punch { id } => g.punch(o.who, id, if card(id).aim == .OneAlly { o.target } else { target }, live)
         .Summon { id } => {
             if g.battle.called[id] { return }
             g.battle.called[id] = true
@@ -361,9 +394,16 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
 priv fn Game.foe_acts(mut g: Game, o: Order) {
     let f = g.battle.foes[o.who]
     if f.hp <= 0 { return }
+    if g.battle.bored >= g.battle.round && g.battle.bored > 0 && (!is_big(f.kind) || g.battle.boss_bored) {
+        g.battle.note = "${foe_name(f.kind)} is stuck in the meeting!"
+        g.battle.wait = 30
+        return
+    }
     g.battle.wait = HIT_TIME
     if o.act == .Wave {
-        g.battle.note = if f.kind == SOLUTION { "SCOPE CREEP! It gets bigger and lands on everyone!" } else if f.kind == ROBBS { "Jon Robsalot announces a REORG! Everybody moves!" } else { "Leadership unleashes REPLY ALL!" }
+        g.battle.note = if f.kind == SOLUTION { "SCOPE CREEP! It gets bigger and lands on everyone!" } else if f.kind == ROBBS { "Jon Robsalot announces a REORG! Everybody moves!" } else if f.kind >= SITE_BOSS {
+            if f.kind == 52 { "THERMAL THROTTLING! Everybody gets COOKED!" } else if f.kind == 47 { "SURPRISE CHARGES! For everyone! Plus tax!" } else if f.kind >= SUPER { "${foe_name(f.kind)} writes EVERYONE up!" } else { match f.kind - SITE_BOSS { 6 => "The Chief of Staff DOUBLE-BOOKS the whole team!", 0 => "Cablzilla TRIPS EVERYONE AT ONCE!", 1 => "The Inkquisitor prints 500 COPIES! In all directions!", 2 => "The Mainframe runs a BATCH JOB! You are the batch!", 3 => "BREAKOUT GROUPS! Everyone must share a feeling!", 4 => "Every packet from last week lands AT ONCE!", _ => "THUMP! THUMP! THUMP! Everybody is APPROVED!" } }
+        } else { "Leadership unleashes REPLY ALL!" }
         g.battle.wait = HIT_TIME + 14
         for i in 0..g.party.len() {
             if g.party[i].hp > 0 { g.hurt_hero(i, f.atk * 2 / 3 - g.party[i].def / 2, .Dark) }
@@ -387,7 +427,8 @@ priv fn Game.foe_acts(mut g: Game, o: Order) {
 }
 
 priv fn Game.hurt_hero(mut g: Game, i: u64, base: i64, element: Element) {
-    let hit = g.vary(std.num.max(1, base))
+    let safe = g.wears(g.party[i].kind, 11)
+    let hit = g.vary(std.num.max(1, if safe > 0 { base * (92 - 6 * safe) / 100 } else { base }))
     g.party[i].hp = std.num.max(0, g.party[i].hp - hit)
     g.battle.pops.push(Pop { hero: true, who: i, value: hit, heal: false })
     g.battle.fx.push(Fx { hero: true, who: i, element, slash: element == .None, heal: false })
@@ -397,6 +438,9 @@ priv fn Game.win(mut g: Game) {
     let xp: i64 = 0
     let gold: i64 = 0
     for f in g.battle.foes { xp += f.xp; gold += f.gold }
+    let pay: i64 = 0
+    for h in g.party { pay = std.num.max(pay, g.wears(h.kind, 14)) }
+    if pay > 0 { xp = xp * (110 + 5 * pay) / 100; gold = gold * (130 + 20 * pay) / 100 }
     g.gold += gold
     g.battle.phase = .Won
     g.battle.actor = .None
@@ -422,11 +466,13 @@ priv fn Game.win(mut g: Game) {
             g.battle.spoils.push(line)
         }
     }
+    for line in g.raises() { if g.battle.spoils.len() < 8 { g.battle.spoils.push(line.clone()) } }
 }
 
 priv fn Game.leave_won(mut g: Game) {
     let boss = g.battle.boss
     let kind = g.battle.foes[0].kind
+    let rule = g.battle.rule
     if g.battle.rule < JALLENS { g.gone[g.battle.rule] = true }
     g.battle = Battle.empty()
     g.scene = .World
@@ -434,6 +480,19 @@ priv fn Game.leave_won(mut g: Game) {
     g.calm = 4
     if kind == SOLUTION { g.beat_doom = true; g.doom_leaves(); return }
     if kind == ROBBS { g.beat_robbs = true; g.robbs_leaves(); return }
+    if rule >= 200 { g.super_done(rule - 200); return }
+    if kind == 47 { g.site_done(HANGAR); return }
+    if kind == 52 { g.site_done(SERVERS); return }
+    if kind >= SITE_BOSS && kind < SUPER { g.site_done(kind - SITE_BOSS); return }
+    if rule >= 100 {
+        g.closed[rule - 100] = 1
+        g.target = rule - 100
+        g.clear_talk()
+        g.say("", "Whatever was living in the ticket has moved out. Now you can read what it actually says.")
+        g.after = .OpenTicket
+        return
+    }
+    if rule < JALLENS { g.clear_talk(); g.earn_card(match rule { 0 => 3, 1 => 2, 2 => 4, 3 => 5, 4 => 9, _ => 8 }); return }
     if !boss { return }
     g.won = true
     g.lines.clear()
@@ -454,7 +513,7 @@ priv fn Game.leave_won(mut g: Game) {
 priv fn Game.leave_lost(mut g: Game) {
     g.battle = Battle.empty()
     // Failing upward: every defeat earns a promotion, so nobody stays stuck.
-    let promoted = g.party[0].lv < 15
+    let promoted = g.party[0].lv < 42
     if promoted { for i in 0..g.party.len() { level_up(mut g.party[i]) } }
     g.rest()
     g.go(TOWN, 3, 5)

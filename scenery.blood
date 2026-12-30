@@ -269,3 +269,219 @@ pub fn costume(mut c: Canvas, x: i64, y: i64, kind: u64, tick: u64) {
         c.fill(x + 6, y + 25, 11, 2, 0xffd472)
     }
 }
+
+// ---------------------------------------------------------------- the work sites
+
+@derive(Copy)
+pub struct Palette { floor: u32, tile: u32, wall: u32, face: u32, trim: u32 }
+
+pub fn site_palette(s: u64) -> Palette {
+    match s {
+        0 => Palette { floor: 0x5a5248, tile: 0x625a50, wall: 0x201c1a, face: 0x6a5a4a, trim: 0xb06a3a }
+        1 => Palette { floor: 0x76808c, tile: 0x828c98, wall: 0x22262e, face: 0xcfcab8, trim: 0x7a3a9a }
+        2 => Palette { floor: 0x5c4a36, tile: 0x66523c, wall: 0x1a1410, face: 0x4a3826, trim: 0xc89a4a }
+        3 => Palette { floor: 0x3c4c70, tile: 0x42547a, wall: 0x1a2036, face: 0xc4cad8, trim: 0x3a8ae8 }
+        4 => Palette { floor: 0xa4b8c8, tile: 0xb2c4d2, wall: 0x283848, face: 0x7088a0, trim: 0x9ae4ff }
+        8 => Palette { floor: 0x4a5464, tile: 0x545f70, wall: 0x10141e, face: 0x1a2030, trim: 0x38b0e8 }
+        7 => Palette { floor: 0x7a94b4, tile: 0x86a0be, wall: 0x2c3c58, face: 0xdce8f6, trim: 0xffd24a }
+        6 => Palette { floor: 0x343c50, tile: 0x3a4358, wall: 0x141824, face: 0x8ea6bc, trim: 0xe0b050 }
+        _ => Palette { floor: 0x5e2434, tile: 0x68283a, wall: 0x20120e, face: 0x74462e, trim: 0xe0b050 }
+    }
+}
+
+pub fn site_tile(g: Game, mut c: Canvas, t: u8, tx: i64, ty: i64, x: i64, y: i64) {
+    let s = g.floor() / 3
+    let p = site_palette(s)
+    let v = speck(tx, ty, 100)
+    let time = g.time.to_i64()
+    if t == '1' {
+        c.fill(x, y, 16, 16, p.wall)
+        let below = g.tile(tx.to_u64(), (ty + 1).to_u64())
+        if below == '1' || below == '#' { c.dot(x + v % 14, y + v % 11, mix(p.wall, p.face, 60)); return }
+        // A wall you can see the front of, dressed for the site.
+        c.fill(x, y + 1, 16, 15, p.face)
+        c.fill(x, y + 1, 16, 1, mix(p.face, 0xffffff, 90))
+        c.fill(x, y + 14, 16, 2, mix(p.face, 0x000000, 90))
+        match s {
+            0 => {
+                c.fill(x, y + 5, 16, 3, p.trim)
+                c.fill(x, y + 5, 16, 1, 0xd89a60)
+                if v % 3 == 0 { c.fill(x + 6, y + 4, 4, 5, 0x7a4424); let drop = (time / 5 + v) % 12; c.fill(x + 8, y + 9 + drop / 2, 1, 2, 0x6ab0e8) }
+            }
+            1 => {
+                c.fill(x + 1, y + 5, 14, 9, 0xb8b4a4)
+                for i in 0..4i64 { c.fill(x + 2, y + 6 + i * 2, 12, 1, 0xf4f2ea) }
+                if v % 4 == 0 { c.fill(x + 3, y + 3, 10, 3, 0x3a3e4a); c.fill(x + 11, y + 4, 1, 1, if time / 20 % 2 == 0 { 0xff5a3c } else { 0x4a2a2a }) }
+            }
+            2 => for row in 0..2i64 {
+                c.fill(x, y + 7 + row * 7, 16, 1, 0x2a1e14)
+                for i in 0..5i64 {
+                    let col: u32 = match (v + i * 3 + row) % 5 { 0 => 0xa83a3a, 1 => 0x3a6aa8, 2 => 0xc8a44a, 3 => 0x4a8a5a, _ => 0xb8b0a0 }
+                    c.fill(x + i * 3 + 1, y + 2 + row * 7, 2, 5, col)
+                }
+            }
+            3 => if v % 4 == 0 {
+                c.fill(x + 3, y + 3, 10, 9, 0x2a2e40)
+                c.fill(x + 4, y + 4, 8, 5, match v % 3 { 0 => 0xf0a050, 1 => 0x60b0e0, _ => 0x80c070 })
+                c.fill(x + 5, y + 10, 6, 1, 0xffffff)
+            } else { c.fill(x, y + 11, 16, 1, p.trim) }
+            4 => if v % 3 == 0 {
+                c.fill(x + 3, y + 3, 10, 9, 0x203040)
+                c.fill(x + 4, y + 4, 8, 7, 0x3a5a80)
+                for i in 0..3i64 { c.dot(x + 4 + (v + i * 3) % 8, y + 4 + (time / 6 + i * 3 + v) % 7, 0xffffff) }
+            } else { c.fill(x, y + 1, 16, 2, 0xe8f4ff); c.fill(x + v % 12, y + 3, 2, 2 + v % 3, 0xe8f4ff) }
+            8 => {
+                // A rack, busy.
+                c.fill(x, y - 5, 16, 6, 0x2e3648)
+                c.fill(x, y, 16, 15, 0x0a0d16)
+                c.fill(x, y - 5, 16, 1, 0x56627c)
+                for r in 0..4i64 {
+                    c.fill(x + 1, y + 1 + r * 3, 14, 2, 0x242c40)
+                    for k in 0..3i64 {
+                        let lit = (time / (7 + (v + r) % 5) + k * 3 + r * 5 + v) % 4
+                        c.fill(x + 2 + k * 2, y + 1 + r * 3, 1, 1, if lit == 0 { 0x2a5a3a } else if lit == 1 && (v + r) % 7 == 0 { 0xff5a3c } else { 0x7ee89a })
+                    }
+                    c.fill(x + 9, y + 1 + r * 3, 5, 1, 0x3a465e)
+                }
+                c.fill(x + 15, y - 4, 1, 19, 0x0a0d16)
+                if v % 3 == 0 { c.fill(x + 12, y + 2, 1, 12, match v % 4 { 0 => 0xe8a83c, 1 => 0x4a8ae8, _ => 0xd8433c }) }
+            }
+            7 => {
+                // Clouds, in storage.
+                c.fill(x, y + 2, 16, 12, 0x6aa8e0)
+                let puff = (time / 24 + v) % 20
+                c.fill(x + puff - 4, y + 7, 9, 4, 0xffffff)
+                c.fill(x + puff - 2, y + 5, 5, 2, 0xffffff)
+                c.fill(x, y + 2, 1, 14, 0x8a9ab4)
+                c.fill(x + 15, y + 2, 1, 14, 0x8a9ab4)
+            }
+            6 => {
+                // The view: other people's buildings.
+                c.fill(x, y + 2, 16, 12, 0x24304c)
+                for i in 0..4i64 { let h = 3 + (v + i * 5) % 8; c.fill(x + i * 4, y + 14 - h, 4, h, 0x121826); c.dot(x + i * 4 + 1, y + 15 - h + (time / 40 + i) % 3, 0xffd878) }
+                c.fill(x, y + 2, 1, 12, p.trim)
+            }
+            _ => {
+                c.fill(x + 2, y + 3, 12, 10, mix(p.face, 0x000000, 50))
+                c.fill(x, y + 13, 16, 1, p.trim)
+                if v % 5 == 0 { c.fill(x + 4, y + 3, 8, 8, p.trim); c.fill(x + 5, y + 4, 6, 6, 0x2a3a4a); c.fill(x + 7, y + 5, 2, 2, 0xf2c090); c.fill(x + 6, y + 7, 4, 3, 0x15121e) }
+            }
+        }
+        return
+    }
+    c.fill(x, y, 16, 16, if (tx + ty) % 2 == 0 { p.floor } else { p.tile })
+    c.fill(x + v % 13, y + v % 11, 2, 1, mix(p.floor, 0x000000, 40))
+    c.fill(x + v * 3 % 13, y + v * 7 % 14, 1, 1, mix(p.tile, 0xffffff, 40))
+    if s == 1 && v % 9 == 0 { c.fill(x + 4, y + 6, 6, 5, 0xf4f2ea); c.fill(x + 5, y + 8, 4, 1, 0x8a8a94) }
+    if s == 0 && v % 11 == 0 { c.fill(x + 2, y + 6, 9, 5, 0x3a5a70); c.fill(x + 4, y + 7, 4, 1, 0x7ab0d0) }
+    if s == 8 {
+        // Raised floor. Some of the tiles breathe.
+        c.fill(x, y, 16, 1, 0x3a4250)
+        c.fill(x, y, 1, 16, 0x3a4250)
+        if v % 4 == 0 { for i in 0..9i64 { c.fill(x + 3 + i % 3 * 4, y + 3 + i / 3 * 4, 2, 2, 0x1c2430) } }
+    }
+    if s == 5 && v % 6 == 0 { c.dot(x + 8, y + 8, p.trim) }
+    if t == '4' || t == '5' {
+        let live = t == '4' || g.floor_done(g.floor())
+        c.fill(x, y, 16, 16, 0x3a4050)
+        c.fill(x + 2, y + 2, 12, 14, 0x9aa4b4)
+        c.fill(x + 7, y + 2, 1, 14, 0x3a4050)
+        c.fill(x + 1, y, 14, 2, if !live { 0xd8433c } else if time / 24 % 2 == 0 { 0x7ee89a } else { 0x3a9a5a })
+        for i in 0..3i64 { c.fill(x + 8 - i, if t == '5' { y + 10 - i } else { y + 6 + i }, 1 + i * 2, 1, if live { 0x15121e } else { 0x7a8494 }) }
+    }
+    if t == '6' { c.fill(x + 1, y + 1, 14, 15, 0x15121e); let _ = c.text(x + 1, y + 5, "EXIT", 0x7ee89a) }
+    if t == '7' {
+        if g.floor_done(g.floor()) { c.fill(x, y, 2, 16, p.trim); c.fill(x + 14, y, 2, 16, p.trim); return }
+        for i in 0..4i64 { c.fill(x + i * 4 + 1, y, 2, 16, 0x8a90a0); c.fill(x + i * 4 + 1, y, 1, 16, 0xc8d0e0) }
+        c.fill(x, y + 3, 16, 2, 0x5a6070)
+        c.fill(x + 5, y + 7, 6, 5, 0xe8b83c)
+        c.fill(x + 7, y + 8, 2, 3, 0x15121e)
+    }
+}
+
+/// A terminal with a trouble ticket on it.
+pub fn ticket_stand(g: Game, mut c: Canvas, x: i64, y: i64, closed: bool) {
+    let time = g.time.to_i64()
+    if !closed { c.tint(x - 4, y - 8, 24, 26, 0xff5030, (30 + time / 8 % 6 * 10).to_u32()) }
+    c.tint(x + 1, y + 13, 14, 3, 0x05060f, 110)
+    c.fill(x + 6, y + 8, 4, 6, 0x3a4050)
+    c.fill(x + 3, y + 13, 10, 2, 0x5a6070)
+    c.fill(x, y - 4, 16, 13, 0x15121e)
+    c.fill(x + 1, y - 3, 14, 11, if closed { 0x1c5a34 } else { 0x6a1c24 })
+    if closed {
+        for i in 0..3i64 { c.fill(x + 4 + i, y + 1 + i, 2, 2, 0x7ee89a) }
+        for i in 0..5i64 { c.fill(x + 7 + i, y + 3 - i, 2, 2, 0x7ee89a) }
+    } else if time / 18 % 3 > 0 {
+        c.fill(x + 7, y - 1, 2, 5, 0xffe070)
+        c.fill(x + 7, y + 5, 2, 2, 0xffe070)
+    }
+}
+
+/// It sells coffee, energy drinks and, for some reason, vests.
+pub fn vending(g: Game, mut c: Canvas, x: i64, y: i64) {
+    c.tint(x - 1, y + 12, 18, 4, 0x05060f, 110)
+    c.fill(x, y - 9, 16, 24, 0x15121e)
+    c.fill(x + 1, y - 8, 14, 22, 0xc83848)
+    c.fill(x + 2, y - 6, 9, 14, 0x10202c)
+    for r in 0..4i64 { for k in 0..3i64 { c.fill(x + 3 + k * 3, y - 5 + r * 3, 2, 2, match (r * 2 + k) % 4 { 0 => 0x7ee89a, 1 => 0xffe070, 2 => 0x6ab0ff, _ => 0xf08a4a }) } }
+    c.fill(x + 12, y - 5, 2, 3, if g.time / 24 % 2 == 0 { 0x7ee89a } else { 0x2a5a3a })
+    c.fill(x + 12, y, 2, 1, 0x15121e)
+    c.fill(x + 3, y + 10, 9, 3, 0x15121e)
+}
+
+/// The base shuttle. The engine has not been off since 2003.
+pub fn shuttle(g: Game, mut c: Canvas, x: i64, y: i64) {
+    let shake = (g.time / 5 % 2).to_i64()
+    let top = y - 8 + shake
+    c.tint(x - 14, y + 11, 44, 5, 0x05060f, 110)
+    c.fill(x - 14, top, 44, 20, 0x15121e)
+    c.fill(x - 13, top + 1, 42, 18, 0xf0c040)
+    c.fill(x - 13, top + 12, 42, 2, 0x15121e)
+    for i in 0..4i64 { c.fill(x - 11 + i * 10, top + 3, 8, 7, 0x2a3a5a); c.fill(x - 11 + i * 10, top + 3, 8, 2, 0x8ac8f0) }
+    // Miles, at the wheel.
+    c.fill(x - 9, top + 5, 4, 4, 0xf2c090)
+    c.fill(x - 10, top + 4, 6, 2, 0x3a4a8a)
+    for i in 0..2i64 { c.fill(x - 9 + i * 26, y + 9, 8, 7, 0x15121e); c.fill(x - 7 + i * 26, y + 11, 4, 3, 0x8a90a0) }
+    let puff = (g.time / 6 % 10).to_i64()
+    c.tint(x + 31 + puff, y + 4 - puff, 4 + puff / 3, 4 + puff / 3, 0xd8d8e0, (150 - puff * 14).to_u32())
+}
+
+/// Where fights at a work site take place.
+pub fn workplace(g: Game, mut c: Canvas) {
+    let s = g.floor() / 3
+    let p = site_palette(s)
+    let time = g.time.to_i64()
+    for y in 0i64..60 { c.fill(0, y, 320, 1, mix(p.wall, p.face, (y * 3 + 30).to_u32())) }
+    for y in 60i64..140 { c.fill(0, y, 320, 1, mix(mix(p.floor, 0x000000, 90), p.tile, ((y - 60) * 3).to_u32())) }
+    for i in 0..8i64 {
+        let x = i * 42 - 8
+        match s {
+            0 => { c.fill(x, 0, 6, 60, p.trim); c.fill(x, 0, 2, 60, 0xd89a60); c.fill(x - 2, 20 + i % 3 * 9, 10, 5, 0x7a4424); c.fill(x + 6, 12 + i % 2 * 24, 36, 5, 0x8a5430); c.fill(x + 22, 20 + (time / 2 + i * 17) % 42, 1, 3, 0x6ab0e8) }
+            1 => { c.fill(x, 24 + i % 3 * 6, 30, 40, 0x8a8c94); c.fill(x + 2, 27 + i % 3 * 6, 26, 6, 0x2a2e3a); c.fill(x + 4, 38 + i % 3 * 6, 22, 9, 0xf4f2ea); c.fill(x + 22, 29 + i % 3 * 6, 3, 2, if (time / 15 + i) % 3 == 0 { 0xff5a3c } else { 0x7ee89a }) }
+            2 => { c.fill(x, 4, 38, 58, 0x2a1e14); for r in 0..4i64 { for k in 0..9i64 { let col: u32 = match (i * 7 + k * 3 + r * 5) % 5 { 0 => 0xa83a3a, 1 => 0x3a6aa8, 2 => 0xc8a44a, 3 => 0x4a8a5a, _ => 0x8a8478 }; c.fill(x + 1 + k * 4, 6 + r * 14 + (k + r) % 3, 3, 11 - (k + r) % 3, mix(col, 0x15121e, 70)) } } }
+            3 => { c.fill(x, 10, 34, 24, 0x2a2e40); c.fill(x + 2, 12, 30, 20, 0xe8ecf4); for k in 0..4i64 { c.fill(x + 5 + k * 6, 29 - (k * 5 + i * 3) % 14, 4, (k * 5 + i * 3) % 14, if k == 3 { 0xf0a050 } else { 0x3a8ae8 }) }; c.fill(x + 4, 50, 14, 12, 0x3a4668) }
+            4 => { c.fill(x, 8, 32, 34, 0x203040); c.fill(x + 2, 10, 28, 30, 0x4a6e98); for k in 0..5i64 { c.fill(x + 2 + (k * 11 + time / 9) % 27, 10 + (time / 4 + k * 13 + i * 5) % 29, 1, 1, 0xffffff) }; c.fill(x, 6, 34, 4, 0xe8f4ff) }
+            8 => {
+                c.fill(x, 2, 38, 58, 0x0a0d16)
+                c.fill(x + 1, 2, 36, 1, 0x56627c)
+                for r in 0..9i64 {
+                    c.fill(x + 3, 5 + r * 6, 32, 5, 0x242c40)
+                    for k in 0..4i64 { c.fill(x + 5 + k * 3, 7 + r * 6, 2, 1, if (time / (8 + (r + i) % 4) + k * 3 + r + i) % 4 == 0 { 0x2a5a3a } else if (r * 5 + i + k) % 13 == 0 { 0xff5a3c } else { 0x7ee89a }) }
+                    c.fill(x + 20, 7 + r * 6, 12, 1, 0x3a465e)
+                }
+                c.fill(x + 38, 0, 4, 60, p.trim)
+                c.fill(x + 39, 0, 2, 60, 0x9ae4ff)
+            }
+            7 => { c.fill(x, 6, 38, 52, 0x6aa8e0); let drift = (time / 12 + i * 23) % 50 - 10; c.fill(x + 6, 24 + i % 3 * 8, 24, 8, 0xffffff); c.fill(x + 11, 19 + i % 3 * 8, 12, 5, 0xffffff); c.tint(x + 6, 30 + i % 3 * 8, 24, 2, 0x8ab0dc, 160); if drift > 0 && drift < 32 { c.fill(x + drift, 14, 6, 2, 0xf4f8ff) }; c.fill(x + 38, 0, 4, 60, 0x8a9ab4) }
+            6 => { c.fill(x, 4, 38, 54, 0x24304c); for k in 0..5i64 { let h = 14 + (k * 13 + i * 7) % 30; c.fill(x + 1 + k * 7, 58 - h, 7, h, 0x121826); for r in 0..4i64 { if (k + r + i) % 3 > 0 { c.fill(x + 3 + k * 7, 61 - h + r * 6, 2, 2, 0xffd878) } } }; c.fill(x + 38, 0, 4, 60, p.trim) }
+            _ => { c.fill(x + 34, 0, 6, 62, p.trim); c.fill(x + 36, 0, 2, 62, 0xffe48a); c.fill(x + 8, 10, 18, 24, p.trim); c.fill(x + 10, 12, 14, 20, 0x2a3a4a); c.fill(x + 14, 16, 6, 6, 0xc89870); c.fill(x + 12, 23, 10, 9, 0x15121e) }
+        }
+    }
+    c.fill(0, 59, 320, 2, mix(p.wall, 0x000000, 60))
+    c.fill(0, 61, 320, 1, p.trim)
+    for i in 0i64..6 {
+        let y = 65 + i * 7 + i * i
+        c.tint(0, y, 320, 1, 0x05060f, 70)
+        for j in 0i64..10 { c.tint(j * (34 + i * 4) - i * 15, y, 1, 7 + i * 2, 0x05060f, 70) }
+    }
+}

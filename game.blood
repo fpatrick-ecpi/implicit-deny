@@ -7,18 +7,18 @@ namespace jrpg
 pub enum Button { Up, Down, Left, Right, Ok, Back }
 
 @derive(Copy, Eq)
-pub enum Scene { Title, Create, Quiz, World, Talk, Menu, Shop, Battle, Ending }
+pub enum Scene { Title, Create, Story, Quiz, World, Talk, Menu, Cards, Shop, Battle, Ending }
 
 pub struct Line { who: str, text: str }
 
 @derive(Copy, Eq)
-pub enum After { Nothing, FightKing, FightDoom, FightRobbs, Finish, OpenShop, OpenQuiz, FightJallen, EnterHq }
+pub enum After { Nothing, FightKing, FightDoom, FightRobbs, Finish, OpenShop, OpenQuiz, FightJallen, EnterHq, Ride, OpenTicket, FightTicket, FightGuard, FightSuper, FightSite }
 
 @derive(Copy, Eq)
-pub enum Phase { Intro, Command, Skills, Items, PickFoe, PickAlly, Summons, Acting, Won, Lost, Fled }
+pub enum Phase { Intro, Command, Skills, Items, PickFoe, PickAlly, Summons, Hand, Acting, Won, Lost, Fled }
 
 @derive(Copy, Eq)
-pub enum Act { Attack, Cast { id: u64 }, Use { id: u64 }, Summon { id: u64 }, Run, Wave, Permit }
+pub enum Act { Attack, Cast { id: u64 }, Use { id: u64 }, Summon { id: u64 }, Punch { id: u64 }, Run, Wave, Permit }
 
 @derive(Copy)
 pub struct Order { hero: bool, who: u64, act: Act, target: u64, spd: i64 }
@@ -53,13 +53,16 @@ pub struct Battle {
     rule: u64
     /// Who has already been summoned in this fight.
     called: Vec<bool>
+    /// Enemies doze through every turn up to this round. Bosses only if `boss_bored`.
+    bored: u64
+    boss_bored: bool
 }
 
 pub fn Battle.empty() -> Battle {
     Battle {
         foes: [], phase: .Intro, boss: false, turn: 0, cursor: 0, list: 0, pending: .Attack
         orders: [], next: 0, wait: 0, actor: .None, note: "", spoils: [], pops: [], fx: []
-        enraged: false, round: 0, rule: 99, called: [false, false]
+        enraged: false, round: 0, rule: 99, called: [false, false], bored: 0, boss_bored: false
     }
 }
 
@@ -120,6 +123,22 @@ pub struct Game {
     daemon: u64
     /// And Spencer Heaven.
     spencer: u64
+    /// Criteria cards: 0 if not found, else 1 + fights worked. Then who wears what.
+    cards: Vec<i64>
+    slots: Vec<u64>
+    clock: u64
+    /// How many work sites have been cleared.
+    site: u64
+    /// For each trouble ticket: 0 open, 1 its monsters are gone, 2 closed.
+    closed: Vec<u64>
+    boxes: Vec<bool>
+    /// Which supervisors have been moved out of the way.
+    supers: Vec<bool>
+    /// Side stories: 0 not asked, 1 looking, 2 found it, 3 thanked.
+    favor: Vec<u64>
+    chats: Vec<bool>
+    /// The quiz on screen is a trouble ticket, not the kiosk.
+    fixing: bool
     beat_doom: bool
     beat_robbs: bool
     want_save: bool
@@ -138,7 +157,7 @@ pub fn Game.new(seed: u64) -> Game {
         cursor: 0, sub: 0, depth: 0, note: "", fade: 0, banner: 0, battle: Battle.empty()
         seed: seed % 2147483646 + 1, time: 0, name: "Jesse", hair: BALD, skin: 1, shirt: 0, job: 0
         gone: Vec.filled<bool>(JALLENS, false), target: 0, briefed: false, quiz: 0, pete: 0, felicity: 0, steve: 0
-        daemon: 0, spencer: 0, beat_doom: false, beat_robbs: false
+        daemon: 0, spencer: 0, cards: Vec.filled<i64>(CARDS, 0), slots: Vec.filled<u64>(9, NO_CARD), clock: HOURS - 1, site: 0, closed: Vec.filled<u64>(TICKETS, 0), boxes: Vec.filled<bool>(TICKETS, false), supers: Vec.filled<bool>(SUPERS, false), favor: Vec.filled<u64>(AREAS, 0), chats: Vec.filled<bool>(AREAS, false), fixing: false, beat_doom: false, beat_robbs: false
         has_save: false, hardcore: false, touch: false, played: 0, want_save: false, want_load: false
     }
 }
@@ -201,7 +220,7 @@ pub fn Game.jallens_left(g: Game) -> u64 {
     n
 }
 
-priv fn Game.clear_talk(mut g: Game) {
+pub fn Game.clear_talk(mut g: Game) {
     g.lines.clear()
     g.line = 0
     g.typed = 0
@@ -221,17 +240,24 @@ pub fn Game.npc_shown(g: Game, n: Npc) -> bool {
     if n.id == 20 { return !g.beat_doom }
     if n.id == 21 { return g.briefed && !g.beat_robbs }
     if n.id >= 10 && n.id < 16 { return !g.gone[n.id - 10] }
+    if n.id >= 270 { return !g.supers[n.id - 270] }
+    if n.id >= 260 { return g.site <= rank(n.id - 260) }
     true
 }
 
 pub fn Game.npc_at(g: Game, x: u64, y: u64) -> Option<u64> {
-    for n in npcs() {
+    for n in g.people() {
         if n.x == x && n.y == y && g.npc_shown(n) { return .Some(n.id) }
     }
     .None
 }
 
 pub fn Game.chest_at(g: Game, x: u64, y: u64) -> Option<u64> {
+    if g.map >= SITE_MAP {
+        let here = g.chests_here()
+        for k in 0..here.len() { if here[k].0 == x && here[k].1 == y { return .Some(100 + g.floor() * 2 + k) } }
+        return .None
+    }
     let all = chests()
     for i in 0..all.len() {
         if all[i].map == g.map && all[i].x == x && all[i].y == y { return .Some(i) }
@@ -240,7 +266,7 @@ pub fn Game.chest_at(g: Game, x: u64, y: u64) -> Option<u64> {
 }
 
 pub fn Game.blocked(g: Game, x: u64, y: u64) -> bool {
-    solid(g.tile(x, y)) || g.npc_at(x, y).is_some() || g.chest_at(x, y).is_some()
+    solid(g.tile(x, y)) || (g.tile(x, y) == '7' && !g.floor_done(g.floor())) || g.npc_at(x, y).is_some() || g.chest_at(x, y).is_some()
 }
 
 pub fn neighbour(x: u64, y: u64, b: Button) -> (u64, u64) {
@@ -261,7 +287,7 @@ pub fn Game.tick(mut g: Game, held: Option<Button>) {
     if g.banner > 0 { g.banner -= 1 }
     match g.scene {
         .World => g.walk(held)
-        .Talk => g.typed += 1
+        .Talk | .Story => g.typed += 1
         .Battle => g.battle_tick()
         _ => {}
     }
@@ -289,6 +315,7 @@ priv fn Game.walk(mut g: Game, held: Option<Button>) {
         g.stride = 0
         return
     }
+    if g.locked(g.tile(nx, ny)) { return }
     if g.blocked(nx, ny) { return }
     g.from_x = g.x
     g.from_y = g.y
@@ -312,6 +339,7 @@ pub fn Game.go(mut g: Game, map: u64, x: u64, y: u64) {
 
 priv fn Game.arrive(mut g: Game) {
     let t = g.tile(g.x, g.y)
+    if g.map >= SITE_MAP && g.take_lift(t) { return }
     if g.map == TOWN && g.y == 16 { g.go(FIELD, 7, 2); g.face = .Down; return }
     if g.map == FIELD && g.y == 1 { g.go(TOWN, 11, 15); g.face = .Up; return }
     if g.map == FIELD && t == 'O' { g.go(CAVE, 13, 17); g.face = .Up; return }
@@ -322,8 +350,8 @@ priv fn Game.arrive(mut g: Game) {
     if g.map == LAIR && t == 'O' { g.go(CAVE, 13, 17); g.face = .Left; return }
     if g.map == CAVE && t == 'O' { g.go(FIELD, 24, 3); g.face = .Down; return }
     if g.calm > 0 { g.calm -= 1; return }
-    let wild = t == ',' || (g.map == CAVE && t == 'c' && g.y > 5)
-    let odds: u64 = if g.map == CAVE { 20 } else { 13 }
+    let wild = t == ',' || (g.map == CAVE && t == 'c' && g.y > 5 && g.y < 16) || t == '2'
+    let odds: u64 = if t == '2' { 24 } else if g.map == CAVE { 20 } else { 13 }
     if wild && g.roll(odds) == 0 { g.random_battle() }
 }
 
@@ -331,6 +359,7 @@ priv fn Game.random_battle(mut g: Game) {
     let count = 1 + g.roll(if g.party.len() > 2 { 3 } else { 2 })
     let foes: Vec<Foe> = []
     for i in 0..count {
+        if g.map >= SITE_MAP { foes.push(make_foe(locals(g.floor() / 3) + g.roll(2))); continue }
         let base: u64 = if g.map == CAVE { BONE } else { SLIME }
         foes.push(make_foe(base + g.roll(3)))
     }
@@ -341,6 +370,7 @@ pub fn Game.press(mut g: Game, b: Button) {
     match g.scene {
         .Title => g.title_press(b)
         .Create => g.create_press(b)
+        .Story => g.story_press(b)
         .Quiz => g.quiz_press(b)
         .World => {
             if g.stride > 0 || g.fade > 14 { return }
@@ -349,6 +379,7 @@ pub fn Game.press(mut g: Game, b: Button) {
         }
         .Talk => if b == .Ok || b == .Back { g.talk_press() }
         .Menu => g.menu_press(b)
+        .Cards => g.cards_press(b)
         .Shop => g.shop_press(b)
         .Battle => g.battle_press(b)
         .Ending => if b == .Ok && g.time > 60 {
@@ -411,12 +442,14 @@ priv fn Game.create_press(mut g: Game, b: Button) {
     if g.name.len() == 0 { g.name = "Jesse" }
     g.party[0] = make_player(g.job)
     g.begin()
+    g.open_story()
 }
 
 priv fn Game.quiz_press(mut g: Game, b: Button) {
     g.cursor = move_cursor(g.cursor, b, 3)
-    if b == .Back { g.scene = .World; g.cursor = 0; return }
+    if b == .Back { g.scene = .World; g.cursor = 0; g.fixing = false; return }
     if b != .Ok { return }
+    if g.fixing { g.fixing = false; let pick = g.cursor; g.answer_ticket(pick); return }
     let all = questions()
     let right = all[g.quiz].right == g.cursor
     let quip = all[g.quiz].quip.clone()
@@ -443,9 +476,8 @@ pub fn Game.begin(mut g: Game) {
     g.banner = 150
     g.clear_talk()
     g.say("", "Fort Uptime. Home of the network that holds the whole BHA together. Nobody has ever said thank you.")
-    g.say("", "But something has crept into the firewalls. Small. Evil. Extremely permissive. The old engineers call them... JALLENS.")
-    g.say("", "A Jallen is a PERMIT ANY rule that learned to walk. Wherever one nests, it holds the door open for every evil creature on the internet.")
     g.say("Sudo", "{me}! The vending machine is talking to the MRI. The MRI is talking to Belarus. It's Jallens. It's ALWAYS Jallens.")
+    g.say("Sudo", "Six PERMIT ANY rules, with legs, holding the door for the whole internet! Somebody has to go and close them!")
     g.say("{me}", job_intro(g.job))
     g.say("{me}", "And I hate Jallens.")
     g.say("Sudo", "Eddy Chapstick wants you. Up the path, on the right. Wise one, white hair, sighs a lot.")
@@ -466,7 +498,11 @@ priv fn Game.talk_press(mut g: Game) {
         .Nothing => {}
         .OpenShop => { g.scene = .Shop; g.cursor = 0; g.note = "" }
         .OpenQuiz => { g.scene = .Quiz; g.cursor = 0 }
-        .EnterHq => { g.go(HQ, 9, 12); g.face = .Up }
+        .EnterHq => {
+            // Leadership is at the top. The elevators do not go straight there.
+            if g.site > SITES { g.go(HQ, 9, 12) } else { let s = site_spots(TOWER * 3); g.go(SITE_MAP + TOWER * 3, s[0].0, s[0].1) }
+            g.face = .Up
+        }
         .FightJallen => {
             let i = g.target
             g.start_battle([make_jallen(i)], false)
@@ -475,6 +511,12 @@ priv fn Game.talk_press(mut g: Game) {
         }
         .FightDoom => { g.start_battle([make_foe(SOLUTION)], false); g.battle.note = "THE SOLUTION assembles itself out of requirements!" }
         .FightRobbs => { g.start_battle([make_foe(ROBBS)], false); g.battle.note = "JON ROBSALOT, final boss of Engineering, wants NetOps!" }
+        .Ride => g.ride()
+        .OpenTicket => { g.scene = .Quiz; g.cursor = 0; g.fixing = true }
+        .FightTicket => { let foes = g.guards(); g.start_battle(foes, false); g.battle.note = "The ticket has been ESCALATED!" }
+        .FightGuard => { let t = g.target; let foes = g.guards(); g.start_battle(foes, false); g.battle.rule = 100 + t; g.battle.note = "Something was living in that ticket!" }
+        .FightSuper => { let i = g.target; g.start_battle([make_foe(super_kind(i))], false); g.battle.rule = 200 + i; g.battle.note = "${foe_name(super_kind(i))} would like a word!" }
+        .FightSite => { let s = g.floor() / 3; g.start_battle([make_foe(boss_kind(s))], false); g.battle.note = "${foe_name(boss_kind(s))} has been expecting you. Sort of." }
         .FightKing => g.start_battle([make_foe(KING)], true)
         .Finish => { g.scene = .Ending; g.time = 0 }
     }
@@ -492,8 +534,14 @@ priv fn Game.interact(mut g: Game) {
     if g.chest_at(x, y) is .Some(i) { g.open_chest(i); return }
     let .Some(id) = g.npc_at(x, y) else { return }
     g.clear_talk()
+    if id >= 270 { g.meet_super(id - 270); return }
+    if id >= 260 { g.meet_site_boss(id - 260); return }
+    if id >= 230 { g.talk_guest(id - 230); return }
+    if id >= 200 { g.talk_local(id - 200); return }
+    if id >= 100 { g.meet_ticket(id - 100); return }
     match id {
         0 => g.eddie()
+        23 => g.talk_driver()
         1 => {
             g.say("Tam", "Printers, laptops and paperwork all hate a good Firewall. Zap ghosts with PoE, and freeze a Broadcast Storm!")
             g.say("Tam", "Zombies and Jallens? Polly's STIG Smite. Nothing old survives a compliance check.")
@@ -697,6 +745,12 @@ priv fn Game.talk_spencer(mut g: Game) {
 
 /// Doom Hines would like something difficult, by Friday.
 priv fn Game.meet_doom(mut g: Game) {
+    if g.site < 3 {
+        g.say("Doom Hines", "HALT! I am DOOM HINES! Nobody enters the data center while three field offices are dark! I need sign-off from ALL of them! In TRIPLICATE!")
+        g.say("Doom Hines", "Building 7! The Print Shop! The Records Vault! ${if g.site == 0 { "You have fixed NONE" } else { "You have fixed only ${g.site}" }}! Come back when it's difficult!")
+        if g.daemon == 0 { g.say("Sudo", "Hey, {me}... does the rack on our right look strange to you? It's got a little blinking cursor.") }
+        return
+    }
     g.say("Doom Hines", "HALT! I am DOOM HINES! Nobody enters the data center until I get my SOLUTION!")
     g.say("{me}", "What do you need?")
     g.say("Doom Hines", "Zero downtime. Zero budget. Zero trust, but everyone gets access. One pane of glass. On paper. By FRIDAY.")
@@ -712,6 +766,7 @@ pub fn Game.doom_leaves(mut g: Game) {
     g.say("{me}", "No.")
     g.say("Doom Hines", "Then I'm ESCALATING! Jon Robsalot will hear about this! He'll put your whole team in a SWIMLANE!")
     g.say("", "Doom Hines left to schedule a follow-up. The way into the data center is open!")
+    g.earn_card(6)
 }
 
 /// Jon Robsalot, the final boss of Engineering.
@@ -740,7 +795,7 @@ priv fn Game.hq_door(mut g: Game) {
         g.say("", "Through the door you can hear someone say 'let's take that offline'.")
         return
     }
-    g.say("Eddy Chapstick", "I'll walk in with you. They always liked my reports.")
+    g.say("Eddy Chapstick", if g.site > SITES { "The top floor is open. Straight up, {me}. I'm right behind you." } else { "I'll wait by the top door. I know the back stairs. You'll have to take the front ones, and they do go on a bit." })
     g.after = .EnterHq
 }
 
@@ -788,16 +843,23 @@ priv fn Game.eddie(mut g: Game) {
         g.say("Eddy Chapstick", "Find Polly first, at the help desk in the south-east. And do be patient with Engineering. I haven't managed it, but do try.")
         g.say("Eddy Chapstick", "I'll report your progress to BHA Leadership. They take SUCH an interest in which rules you close.")
         g.say("", "Received 3 Coffees.")
+        g.say("Eddy Chapstick", "And take these. Criteria. Old punch cards from the time clock. Clip them to your badge and they do... things.")
+        g.earn_card(0)
+        g.earn_card(1)
+        g.say("Eddy Chapstick", "Each round of a fight is one hour of the workday. Play a card at its proper hour and it works twice as well. Lunch at lunch, {me}.")
+        g.say("", "Pick Criteria in a fight to play a card. Change who wears what from the menu.")
         return
     }
+    if g.ride_ready() { g.eddy_mission(); return }
     if left > 0 {
         g.say("Eddy Chapstick", if left == 1 { "One Jallen left. A rule is only as good as the rule above it, {me}." } else { "$left Jallens remain. Remember: the wise packet knows its destination. The Jallen says 'any'." })
+        if g.party.len() < 3 { g.say("Eddy Chapstick", "And find Polly, at the help desk in the south-east. The field offices won't open without a security officer.") }
         if left < 5 { g.say("Eddy Chapstick", "Odd thing. Leadership wrote back in four seconds and asked for the exact rule numbers. So thorough!") }
         return
     }
     if !g.briefed {
         g.briefed = true
-        g.say("Eddy Chapstick", "All six! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
+        g.say("Eddy Chapstick", "All six Jallens, and every site is lit! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
         g.say("Eddy Chapstick", "Leadership wants to congratulate you in person. They were strangely quiet about it.")
         g.say("Eddy Chapstick", "One problem. Jon Robsalot is standing in front of the door. He says NetOps belongs to Engineering now. Please do something about that.")
         g.say("Eddy Chapstick", "Headquarters is the building right behind me. Back up your config first, {me}. Call it an old engineer's habit.")
@@ -808,6 +870,7 @@ priv fn Game.eddie(mut g: Game) {
 
 priv fn Game.open_chest(mut g: Game, i: u64) {
     g.clear_talk()
+    if i >= 100 { g.open_box(i - 100); return }
     if g.opened[i] { g.say("", "Empty. Somebody already did an inventory."); return }
     g.opened[i] = true
     let all = chests()
@@ -828,11 +891,11 @@ pub fn Game.use_item(mut g: Game, id: u64, who: u64) -> bool {
     match id {
         0 => {
             if h.hp <= 0 || h.hp == h.max_hp { return false }
-            g.party[who].hp = std.num.min(h.hp + 50, h.max_hp)
+            g.party[who].hp = std.num.min(h.hp + std.num.max(50, h.max_hp / 3), h.max_hp)
         }
         1 => {
             if h.hp <= 0 || h.mp == h.max_mp { return false }
-            g.party[who].mp = std.num.min(h.mp + 20, h.max_mp)
+            g.party[who].mp = std.num.min(h.mp + std.num.max(20, h.max_mp / 4), h.max_mp)
         }
         _ => {
             if h.hp > 0 { return false }
@@ -851,11 +914,12 @@ priv fn Game.menu_press(mut g: Game, b: Button) {
         return
     }
     if g.depth == 0 {
-        g.cursor = move_cursor(g.cursor, b, 3)
+        g.cursor = move_cursor(g.cursor, b, 4)
         if b != .Ok { return }
         match g.cursor {
             0 => { g.depth = 1; g.sub = 0; g.note = "" }
-            1 => if g.hardcore { g.note = "Engineering says saving is on the roadmap." } else { g.want_save = true; g.note = "Config saved. (write memory)" }
+            1 => if g.has_cards() { g.scene = .Cards; g.cursor = 0; g.depth = 0 } else { g.note = "Your badge is empty. Eddy Chapstick might have something for it." }
+            2 => if g.hardcore { g.note = "Engineering says saving is on the roadmap." } else { g.want_save = true; g.note = "Config saved. (write memory)" }
             _ => g.scene = .World
         }
     } else if g.depth == 1 {
@@ -880,14 +944,17 @@ priv fn Game.shop_press(mut g: Game, b: Button) {
     g.buy(g.cursor)
 }
 
+/// Better gear arrives every other site, at a better price for Supply.
+pub fn Game.price(g: Game, id: u64) -> i64 { if id < 3 { item_price(id) } else { match g.site / 2 { 0 => 90, 1 => 900, 2 => 2200, _ => 4500 } } }
+
 pub fn Game.buy(mut g: Game, id: u64) {
     if (id == 3 && g.arms) || (id == 4 && g.cloaks) { g.note = "You already have those. So says the hand receipt."; return }
-    if g.gold < item_price(id) { g.note = "Not enough budget. Try the PPS kiosk."; return }
-    g.gold -= item_price(id)
+    if g.gold < g.price(id) { g.note = "Not enough budget. Try the PPS kiosk."; return }
+    g.gold -= g.price(id)
     g.note = "Sign here. And here. And here."
     if id < 3 { g.items[id] += 1; return }
     for i in 0..g.party.len() {
-        if id == 3 { g.party[i].atk += 6; g.party[i].mag += 4 } else { g.party[i].def += 6 }
+        if id == 3 { g.party[i].atk += gear_gain(g.site / 2).0; g.party[i].mag += gear_gain(g.site / 2).1 } else { g.party[i].def += gear_gain(g.site / 2).2 }
     }
     if id == 3 { g.arms = true } else { g.cloaks = true }
 }

@@ -26,6 +26,8 @@ fn at(mut g: jrpg.Game, map: u64, x: u64, y: u64) { g.go(map, x, y); g.fade = 0;
 fn fight(mut g: jrpg.Game, kinds: Vec<u64>, boss: bool) {
     let foes: Vec<jrpg.Foe> = []
     for k in kinds { foes.push(jrpg.make_foe(k)) }
+    // Posed teams are weak, and may have lost the last picture.
+    for i in 0..g.party.len() { g.party[i].hp = g.party[i].max_hp }
     g.start_battle(foes, boss)
     for frame in 0..70 { g.tick(.None) }
 }
@@ -41,6 +43,13 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     for job in 1..jrpg.JOBS {
         g.job = job
         snap(g, mut c, "b-create$job")?
+    }
+    g.job = 0
+    g.scene = .Story
+    for n in 0..jrpg.PAGES {
+        g.cursor = n
+        g.typed = 150
+        snap(g, mut c, "bb-story$n")?
     }
     let w = pose()
     at(mut w, jrpg.TOWN, 11, 13)
@@ -68,6 +77,29 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     snap(w, mut c, "s-robbs-fight")?
     w.daemon = 1
     w.spencer = 1
+    for id in 0..12 { w.earn_card(id) }
+    w.cards[1] = 20
+    w.clock = 2
+    w.map = jrpg.TOWN
+    fight(mut w, [8], false)
+    snap(w, mut c, "y-cmd")?
+    w.press(.Up)
+    w.press(.Ok)
+    snap(w, mut c, "y-hand")?
+    w.press(.Down)
+    w.press(.Ok)
+    while w.battle.phase != .Acting && w.battle.phase != .Won { w.press(.Ok) }
+    for i in 0..600 { if !(w.battle.actor is .Some(o) && o.act is .Punch { id } && w.battle.wait < 45) { w.tick(.None) } }
+    snap(w, mut c, "y-punch")?
+    w.scene = .Cards
+    w.cursor = 1
+    w.depth = 0
+    at(mut w, jrpg.TOWN, 11, 12)
+    w.scene = .Cards
+    snap(w, mut c, "y-badges")?
+    w.depth = 1
+    w.sub = 5
+    snap(w, mut c, "y-pick")?
     at(mut w, jrpg.HEAVEN, 9, 6)
     snap(w, mut c, "t-heaven")?
     at(mut w, jrpg.FIELD, 30, 6)
@@ -107,6 +139,38 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     w.map = jrpg.HQ
     fight(mut w, [7], true)
     snap(w, mut c, "m-boss")?
+    // The work sites: who and what is on each floor, then a fight there.
+    w.party = [jrpg.make_player(0), jrpg.make_hero(1), jrpg.make_hero(2)]
+    at(mut w, jrpg.TOWN, 17, 16)
+    snap(w, mut c, "za-shuttle")?
+    for a in 0..jrpg.AREAS {
+        for level in 0..3 {
+            let f = a * 3 + level
+            let p = jrpg.site_spots(f)
+            // First floor: a ticket. Middle: the vending machine. Last: whoever is in charge.
+            let q = if level == 0 { p[2] } else if level == 1 { p[8] } else { p[9] }
+            let nx = q.0
+            let ny = q.1
+            at(mut w, jrpg.SITE_MAP + f, q.0, q.1)
+            for d in [jrpg.Button.Down, jrpg.Button.Up, jrpg.Button.Left, jrpg.Button.Right] {
+                let (x, y) = jrpg.neighbour(q.0, q.1, d)
+                if !w.blocked(x, y) { nx = x; ny = y }
+            }
+            at(mut w, jrpg.SITE_MAP + f, nx, ny)
+            snap(w, mut c, "zb-$a-$level")?
+            if level < 2 {
+                at(mut w, jrpg.SITE_MAP + f, p[1].0, p[1].1 + 1)
+                snap(w, mut c, "zc-$a-$level")?
+                fight(mut w, [jrpg.super_kind(a * 2 + level)], false)
+                snap(w, mut c, "zd-$a-$level")?
+            } else {
+                fight(mut w, [jrpg.locals(a), jrpg.locals(a) + 1], false)
+                snap(w, mut c, "ze-$a")?
+                fight(mut w, [jrpg.boss_kind(a)], false)
+                snap(w, mut c, "zf-$a")?
+            }
+        }
+    }
     w.scene = .Ending
     w.time = 100
     snap(w, mut c, "n-ending")?
