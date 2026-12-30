@@ -1,0 +1,431 @@
+namespace jrpg
+
+// Turn-based battles. Everyone picks an order, then orders play out fastest first.
+
+const HIT_TIME: u64 = 46
+
+pub fn Game.start_battle(mut g: Game, move foes: Vec<Foe>, boss: bool) {
+    let b = Battle.empty()
+    b.note = if boss { "DHA LEADERSHIP schedules a meeting. With VIOLENCE." } else if foes.len() > 1 { "Unauthorized traffic! They got in through ANY ANY!" } else { "${foe_name(foes[0].kind)} appears on the network!" }
+    b.foes = move foes
+    b.boss = boss
+    b.wait = 60
+    g.battle = move b
+    g.scene = .Battle
+    g.fade = 30
+}
+
+priv fn Game.first_ready(g: Game, from: u64) -> u64 {
+    let i = from
+    while i < g.party.len() && g.party[i].hp <= 0 { i += 1 }
+    i
+}
+
+fn living_foes(b: Battle) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.foes.len() { if b.foes[i].hp > 0 { out.push(i) } }
+    out
+}
+
+pub fn Game.battle_skills(g: Game) -> Vec<u64> { skills_of(g.party[g.battle.turn]) }
+
+priv fn Game.begin_round(mut g: Game) {
+    g.battle.orders.clear()
+    g.battle.next = 0
+    g.battle.round += 1
+    g.battle.turn = g.first_ready(0)
+    g.battle.cursor = 0
+    g.battle.phase = .Command
+    g.battle.actor = .None
+    g.battle.note = ""
+    // Automation's bandwidth comes back on a schedule.
+    if g.party[0].job == AUTOMATION && g.party[0].hp > 0 { g.party[0].mp = std.num.min(g.party[0].max_mp, g.party[0].mp + 2) }
+    if g.battle.round > 1 && g.roll(5) == 0 { g.meddle() }
+}
+
+/// Felicity and Engineering would both like to help. Never fatal, rarely useful.
+priv fn Game.meddle(mut g: Game) {
+    match g.roll(10) {
+        0 => {
+            for i in 0..g.party.len() { g.party[i].mp = std.num.max(0, g.party[i].mp - 2) }
+            g.battle.note = "Engineering improved the routing! Everyone loses 2 BW."
+        }
+        1 => {
+            for i in living_foes(g.battle) { g.battle.foes[i].hp = std.num.min(g.battle.foes[i].max_hp, g.battle.foes[i].hp + 6) }
+            g.battle.note = "Engineering reopened port 23! Enemies heal 6 HP."
+        }
+        2 => g.battle.note = "Engineering requests a diagram. You ignore it."
+        3 => {
+            for i in living_foes(g.battle) { g.battle.foes[i].hp = std.num.max(1, g.battle.foes[i].hp - 12) }
+            g.battle.note = "Engineering rebooted the wrong switch! Enemies take 12!"
+        }
+        4 => {
+            for i in 0..g.party.len() { if g.party[i].hp > 0 { g.party[i].hp = std.num.min(g.party[i].max_hp, g.party[i].hp + 10) } }
+            g.battle.note = "FELICITY: I THREW SNACKS AT YOU! Team heals 10 HP. Ow."
+        }
+        5 => {
+            for i in 0..g.party.len() { if g.party[i].hp > 4 { g.party[i].hp -= 3 } }
+            g.battle.note = "FELICITY: I TURNED IT OFF AND ON! Team takes 3 damage."
+        }
+        6 => {
+            for i in 0..g.party.len() { if g.party[i].hp > 0 { g.party[i].mp = std.num.min(g.party[i].max_mp, g.party[i].mp + 5) } }
+            g.battle.note = "STEVE: I scaled something! Is that good? Team gains 5 BW!"
+        }
+        7 => {
+            for i in living_foes(g.battle) { g.battle.foes[i].hp = std.num.max(1, g.battle.foes[i].hp - 10) }
+            g.battle.note = "STEVE moved the enemies to the cloud! It rained. 10 damage!"
+        }
+        8 => g.battle.note = "STEVE: Have we tried MORE cloud? Nothing happens."
+        _ => g.battle.note = "FELICITY: I'M HELPING! (It is unclear how.)"
+    }
+}
+
+pub fn Game.battle_press(mut g: Game, b: Button) {
+    match g.battle.phase {
+        .Command => {
+            g.battle.cursor = move_cursor(g.battle.cursor, b, 4)
+            if b == .Ok {
+                match g.battle.cursor {
+                    0 => g.aim_at_foes(.Attack)
+                    1 => { g.battle.phase = .Skills; g.battle.list = 0 }
+                    2 => { g.battle.phase = .Items; g.battle.list = 0 }
+                    _ => g.give_order(.Run, 0)
+                }
+            }
+            if b == .Back && g.battle.orders.len() > 0 {
+                let last = g.battle.orders[g.battle.orders.len() - 1]
+                g.battle.turn = last.who
+                g.battle.orders.truncate(g.battle.orders.len() - 1)
+                g.battle.cursor = 0
+            }
+        }
+        .Skills => {
+            let known = g.battle_skills()
+            g.battle.list = move_cursor(g.battle.list, b, known.len())
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok {
+                let id = known[g.battle.list]
+                let s = skill(id)
+                if s.cost > g.party[g.battle.turn].mp { return }
+                match s.aim {
+                    .OneFoe => g.aim_at_foes(.Cast { id })
+                    .OneAlly => { g.battle.pending = .Cast { id }; g.battle.phase = .PickAlly; g.battle.list = g.battle.turn }
+                    _ => g.give_order(.Cast { id }, 0)
+                }
+            }
+        }
+        .Items => {
+            g.battle.list = move_cursor(g.battle.list, b, 3)
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok && g.items[g.battle.list] > 0 {
+                let id = g.battle.list
+                g.battle.pending = .Use { id }
+                g.battle.phase = .PickAlly
+                g.battle.list = 0
+            }
+        }
+        .PickFoe => {
+            let live = living_foes(g.battle)
+            let at: u64 = 0
+            for i in 0..live.len() { if live[i] == g.battle.list { at = i } }
+            let dir: Button = if b == .Left { .Up } else if b == .Right { .Down } else { b }
+            g.battle.list = live[move_cursor(at, dir, live.len())]
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok { let act = g.battle.pending; let t = g.battle.list; g.give_order(act, t) }
+        }
+        .PickAlly => {
+            g.battle.list = move_cursor(g.battle.list, b, g.party.len())
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok { let act = g.battle.pending; let t = g.battle.list; g.give_order(act, t) }
+        }
+        .Won => if b == .Ok && g.battle.wait == 0 { g.leave_won() }
+        .Lost => if b == .Ok && g.battle.wait == 0 { g.leave_lost() }
+        _ => {}
+    }
+}
+
+priv fn Game.aim_at_foes(mut g: Game, act: Act) {
+    g.battle.pending = act
+    g.battle.phase = .PickFoe
+    g.battle.list = living_foes(g.battle)[0]
+}
+
+priv fn Game.give_order(mut g: Game, act: Act, target: u64) {
+    let who = g.battle.turn
+    let spd = g.party[who].spd * 4 + g.roll(12).to_i64() + (if act == .Run { 40 } else { 0 })
+    g.battle.orders.push(Order { hero: true, who, act, target, spd })
+    g.battle.turn = g.first_ready(who + 1)
+    g.battle.cursor = 0
+    if g.battle.turn < g.party.len() { g.battle.phase = .Command; return }
+    g.foe_orders()
+    g.battle.orders.sort_by({ a, b => if a.spd > b.spd { Ordering.Less } else if a.spd < b.spd { Ordering.Greater } else { Ordering.Equal } })
+    g.battle.phase = .Acting
+    g.battle.wait = 0
+}
+
+priv fn Game.foe_orders(mut g: Game) {
+    for i in 0..g.battle.foes.len() {
+        let f = g.battle.foes[i]
+        if f.hp <= 0 { continue }
+        let turns: u64 = if g.battle.enraged { 2 } else { 1 }
+        for k in 0..turns {
+            let act: Act = if f.kind == KING && g.battle.round % 3 == 0 && k == 0 { .Wave } else if f.kind == JALLEN && g.battle.round % 3 == 2 && g.battle.foes.len() < 3 { .Permit } else { .Attack }
+            let spd = f.spd * 4 + g.roll(12).to_i64() - k.to_i64() * 24
+            let target = g.roll(g.party.len())
+            g.battle.orders.push(Order { hero: false, who: i, act, target, spd })
+        }
+    }
+}
+
+pub fn Game.battle_tick(mut g: Game) {
+    for i in 0..g.battle.foes.len() { if g.battle.foes[i].flash > 0 { g.battle.foes[i].flash -= 1 } }
+    for i in 0..g.battle.pops.len() { g.battle.pops[i].age += 1 }
+    for i in 0..g.battle.fx.len() { g.battle.fx[i].age += 1 }
+    if g.battle.wait > 0 { g.battle.wait -= 1; return }
+    match g.battle.phase {
+        .Intro => g.begin_round()
+        .Fled => g.scene = .World
+        .Acting => {
+            g.battle.pops.clear()
+            g.battle.fx.clear()
+            if g.settle() { return }
+            if g.battle.next >= g.battle.orders.len() { g.begin_round(); return }
+            let o = g.battle.orders[g.battle.next]
+            g.battle.next += 1
+            g.perform(o)
+        }
+        _ => {}
+    }
+}
+
+/// End the battle if one side has fallen, or let the king lose his temper.
+priv fn Game.settle(mut g: Game) -> bool {
+    if g.first_ready(0) >= g.party.len() {
+        g.battle.phase = .Lost
+        g.battle.note = "Connection timed out..."
+        g.battle.actor = .None
+        g.battle.wait = 50
+        return true
+    }
+    if living_foes(g.battle).len() == 0 { g.win(); return true }
+    if g.battle.boss && !g.battle.enraged && g.battle.foes[0].hp * 2 < g.battle.foes[0].max_hp {
+        g.battle.enraged = true
+        g.battle.foes[0].hp = std.num.max(1, g.battle.foes[0].hp - 100)
+        g.battle.foes[0].flash = 40
+        g.battle.pops.push(Pop { hero: false, who: 0, value: 100, heal: false })
+        g.battle.actor = .None
+        g.battle.note = "FELICITY: I UNPLUGGED SOMETHING! ...It was Leadership! 100 damage!"
+        g.battle.wait = 170
+        return true
+    }
+    false
+}
+
+priv fn Game.perform(mut g: Game, o: Order) {
+    g.battle.actor = .Some(o)
+    if o.hero { g.hero_acts(o) } else { g.foe_acts(o) }
+}
+
+/// Scale `base` by a random 88% to 112%.
+priv fn Game.vary(mut g: Game, base: i64) -> i64 {
+    std.num.max(1, base * (88 + g.roll(25).to_i64()) / 100)
+}
+
+priv fn Game.hurt_foe(mut g: Game, i: u64, base: i64, element: Element, slash: bool) -> bool {
+    let weak = element != .None && element == g.battle.foes[i].weak
+    let hit = g.vary(if weak { base * 8 / 5 } else { base })
+    g.battle.foes[i].hp = std.num.max(0, g.battle.foes[i].hp - hit)
+    g.battle.foes[i].flash = 16
+    g.battle.pops.push(Pop { hero: false, who: i, value: hit, heal: false })
+    g.battle.fx.push(Fx { hero: false, who: i, element, slash, heal: false })
+    weak
+}
+
+priv fn Game.heal(mut g: Game, i: u64, amount: i64) {
+    if g.party[i].hp <= 0 { return }
+    g.party[i].hp = std.num.min(g.party[i].max_hp, g.party[i].hp + amount)
+    g.battle.pops.push(Pop { hero: true, who: i, value: amount, heal: true })
+    g.battle.fx.push(Fx { hero: true, who: i, element: .Holy, slash: false, heal: true })
+}
+
+priv fn Game.hero_acts(mut g: Game, o: Order) {
+    let h = g.party[o.who]
+    if h.hp <= 0 { return }
+    let name = g.who(h.kind)
+    let live = living_foes(g.battle)
+    if live.len() == 0 { return }
+    // If the chosen monster already fell, hit the next one instead.
+    let target = if o.target < g.battle.foes.len() && g.battle.foes[o.target].hp > 0 { o.target } else { live[0] }
+    g.battle.wait = HIT_TIME
+    match o.act {
+        .Attack => {
+            let rogue = h.kind == 0 && h.job == FIREWALL
+            let monk = h.kind == 0 && h.job == ISUPPORT
+            let crit = g.roll(if rogue { 4 } else { 14 }) == 0
+            // Automation never swings anything. It runs a script.
+            let might = if h.kind == 0 && h.job == AUTOMATION { std.num.max(h.atk, h.mag * 9 / 10) } else { h.atk }
+            let base = std.num.max(1, might * 3 / 2 - g.battle.foes[target].def)
+            let blow = if crit { base * 2 } else { base }
+            if monk {
+                // Two quick hits; the second finds someone else if the first was enough.
+                let _ = g.hurt_foe(target, std.num.max(1, blow * 7 / 10), .None, true)
+                let left = living_foes(g.battle)
+                if left.len() > 0 {
+                    let next = if g.battle.foes[target].hp > 0 { target } else { left[0] }
+                    let _ = g.hurt_foe(next, std.num.max(1, blow * 7 / 10), .None, true)
+                }
+                g.battle.note = if crit { "$name found the REAL problem! Critical hit!" } else { "$name turns it off, and on again!" }
+                return
+            }
+            let _ = g.hurt_foe(target, blow, .None, true)
+            g.battle.note = if crit { "$name read the manual! Critical hit!" } else { "$name attacks!" }
+        }
+        .Cast { id } => {
+            let s = skill(id)
+            if h.mp < s.cost { g.battle.note = "$name is out of bandwidth!"; return }
+            g.party[o.who].mp -= s.cost
+            g.battle.note = "$name uses ${skill_name(id)}!"
+            g.battle.wait = HIT_TIME + 14
+            let force = if s.magic { h.mag } else { h.atk }
+            let base = force * s.power / 10
+            match s.aim {
+                .OneAlly => g.heal(o.target, g.vary(base))
+                .AllAllies => for i in 0..g.party.len() { let n = g.vary(base); g.heal(i, n) }
+                .OneFoe => {
+                    let weak = g.hurt_foe(target, base - g.battle.foes[target].def / 2, s.element, !s.magic)
+                    if weak { g.battle.note = "${skill_name(id)} hits a weakness!" }
+                }
+                .AllFoes => for i in live {
+                    let _ = g.hurt_foe(i, base - g.battle.foes[i].def / 2, s.element, !s.magic)
+                }
+            }
+        }
+        .Use { id } => {
+            let before = g.party[o.target].hp
+            if g.use_item(id, o.target) {
+                g.battle.note = "$name uses ${item_name(id)}."
+                let gain = if id == ETHER { 20 } else { g.party[o.target].hp - before }
+                g.battle.pops.push(Pop { hero: true, who: o.target, value: gain, heal: true })
+                g.battle.fx.push(Fx { hero: true, who: o.target, element: .Holy, slash: false, heal: true })
+            } else {
+                g.battle.note = "${item_name(id)} has no effect."
+            }
+        }
+        .Run => {
+            if g.battle.boss { g.battle.note = "This meeting is mandatory. You cannot leave."; return }
+            if g.roll(100) < 85 || (g.party[0].hp > 0 && g.party[0].job == FIREWALL) {
+                g.battle.note = "Ticket closed as 'user error'. You got away!"
+                g.battle.phase = .Fled
+            } else {
+                g.battle.note = "The change board denied your escape!"
+            }
+        }
+        .Wave | .Permit => {}
+    }
+}
+
+priv fn Game.foe_acts(mut g: Game, o: Order) {
+    let f = g.battle.foes[o.who]
+    if f.hp <= 0 { return }
+    g.battle.wait = HIT_TIME
+    if o.act == .Wave {
+        g.battle.note = "Leadership unleashes REPLY ALL!"
+        g.battle.wait = HIT_TIME + 14
+        for i in 0..g.party.len() {
+            if g.party[i].hp > 0 { g.hurt_hero(i, f.atk * 2 / 3 - g.party[i].def / 2, .Dark) }
+        }
+        return
+    }
+    if o.act == .Permit {
+        if g.battle.foes.len() >= 3 { return }
+        let base: u64 = if g.map == CAVE { BONE } else { SLIME }
+        let kind = base + g.roll(3)
+        g.battle.foes.push(make_foe(kind))
+        g.battle.note = "Jallen PERMITS a ${foe_name(kind)}! Any! Any!"
+        g.battle.wait = HIT_TIME + 24
+        return
+    }
+    let target = o.target
+    if g.party[target].hp <= 0 { target = g.first_ready(0) }
+    if target >= g.party.len() { return }
+    g.battle.note = foe_move(f.kind, g.roll(2))
+    g.hurt_hero(target, f.atk - g.party[target].def / 2, .None)
+}
+
+priv fn Game.hurt_hero(mut g: Game, i: u64, base: i64, element: Element) {
+    let hit = g.vary(std.num.max(1, base))
+    g.party[i].hp = std.num.max(0, g.party[i].hp - hit)
+    g.battle.pops.push(Pop { hero: true, who: i, value: hit, heal: false })
+    g.battle.fx.push(Fx { hero: true, who: i, element, slash: element == .None, heal: false })
+}
+
+priv fn Game.win(mut g: Game) {
+    let xp: i64 = 0
+    let gold: i64 = 0
+    for f in g.battle.foes { xp += f.xp; gold += f.gold }
+    g.gold += gold
+    g.battle.phase = .Won
+    g.battle.actor = .None
+    g.battle.note = ""
+    g.battle.wait = 20
+    g.battle.spoils.push("Ticket closed!  +$xp training credits  +$$$gold")
+    if !g.battle.boss && g.roll(5) == 0 {
+        g.items[POTION] += 1
+        g.battle.spoils.push("Found a Coffee. Still warm. Nobody asks.")
+    }
+    if g.battle.rule < JALLENS { g.battle.spoils.push("Rule deleted! Jallens left: ${g.jallens_left() - 1}") }
+    for i in 0..g.party.len() {
+        // Everyone catches their breath after a fight.
+        g.party[i].hp = std.num.min(g.party[i].max_hp, g.party[i].hp + g.party[i].max_hp / 3)
+        g.party[i].mp = std.num.min(g.party[i].max_mp, g.party[i].mp + g.party[i].max_mp / 5)
+        g.party[i].xp += xp
+        while g.party[i].xp >= xp_needed(g.party[i].lv) {
+            g.party[i].xp -= xp_needed(g.party[i].lv)
+            level_up(mut g.party[i])
+            let h = g.party[i]
+            let line = "${g.who(h.kind)} is now a ${grade(h.lv)}!"
+            for id in skills_of(h) { if skill(id).level == h.lv { line = "$line Learned ${skill_name(id)}!" } }
+            g.battle.spoils.push(line)
+        }
+    }
+}
+
+priv fn Game.leave_won(mut g: Game) {
+    let boss = g.battle.boss
+    if g.battle.rule < JALLENS { g.gone[g.battle.rule] = true }
+    g.battle = Battle.empty()
+    g.scene = .World
+    g.fade = 20
+    g.calm = 4
+    if !boss { return }
+    g.won = true
+    g.lines.clear()
+    g.line = 0
+    g.typed = 0
+    g.say("Leadership", "Per my last email... aaaaargh...")
+    g.say("Sudo", "The dashboard's gone red. All of it. {me}, it's BEAUTIFUL.")
+    g.say("Eddie Chaplin", "Thirty years I sent my reports up. From today, I'm sending them to the Inspector General.")
+    g.say("Felicity", "DID WE WIN?! WAS IT ME?! IT WAS A LITTLE BIT ME!")
+    g.say("Pete", "Hi! I'm Pete! Have we met? What are we celebrating?")
+    g.say("Steve", "I'd like to move this victory to the cloud. Does anyone know how I do that?")
+    g.say("Engineering", "Great work. So, we've had an idea about the firewall...")
+    g.say("{me}", "No.")
+    g.scene = .Talk
+    g.after = .Finish
+}
+
+priv fn Game.leave_lost(mut g: Game) {
+    g.battle = Battle.empty()
+    // Failing upward: every defeat earns a promotion, so nobody stays stuck.
+    let promoted = g.party[0].lv < 15
+    if promoted { for i in 0..g.party.len() { level_up(mut g.party[i]) } }
+    g.rest()
+    g.go(TOWN, 3, 5)
+    g.lines.clear()
+    g.line = 0
+    g.typed = 0
+    g.after = .Nothing
+    g.lines.push(Line { who: "Felicity", text: "YOU'RE ALIVE! I CARRIED YOU BACK! I DROPPED YOU FOUR TIMES! Nothing was lost. I CHECKED. TWICE." })
+    if promoted { g.say("", "Leadership reviewed the failure and promoted everyone involved. The whole team gains a level!") }
+    g.scene = .Talk
+}

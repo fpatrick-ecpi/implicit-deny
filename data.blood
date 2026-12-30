@@ -1,0 +1,437 @@
+namespace jrpg
+
+// Everything that describes the world: heroes, monsters, skills, items, maps.
+
+@derive(Copy, Eq)
+pub enum Element { None, Fire, Ice, Thunder, Holy, Dark }
+
+@derive(Copy, Eq)
+pub enum Aim { OneFoe, AllFoes, OneAlly, AllAllies }
+
+@derive(Copy)
+pub struct Skill { cost: i64, power: i64, magic: bool, element: Element, aim: Aim, level: i64 }
+
+/// `kind` picks the name, looks and skills: 0 the player, 1 Sudo, 2 Polly.
+@derive(Copy)
+pub struct Hero {
+    job: u64
+    kind: u64, lv: i64, xp: i64, hp: i64, max_hp: i64, mp: i64, max_mp: i64
+    atk: i64, def: i64, mag: i64, spd: i64
+}
+
+@derive(Copy)
+pub struct Foe {
+    kind: u64, hp: i64, max_hp: i64, atk: i64, def: i64, spd: i64
+    xp: i64, gold: i64, weak: Element, flash: u64 = 0
+}
+
+pub const SLIME: u64 = 0
+pub const BAT: u64 = 1
+pub const MUSH: u64 = 2
+pub const BONE: u64 = 3
+pub const GLOOM: u64 = 4
+pub const WISP: u64 = 5
+pub const JALLEN: u64 = 6
+pub const KING: u64 = 7
+pub const JALLENS: u64 = 6
+
+pub fn foe_name(kind: u64) -> str {
+    match kind {
+        0 => "Rogue Printer"
+        1 => "Telnet Ghost"
+        2 => "Unpatched Laptop"
+        3 => "SMBv1 Zombie"
+        4 => "Broadcast Storm"
+        5 => "Change Request"
+        6 => "Jallen"
+        _ => "DHA Leadership"
+    }
+}
+
+/// What each monster is doing when it hits you.
+pub fn foe_move(kind: u64, n: u64) -> str {
+    match kind {
+        0 => if n == 0 { "PC LOAD LETTER!" } else { "It prints 400 blank pages at you!" }
+        1 => if n == 0 { "It sends your password in cleartext!" } else { "Boo! Port 23 is open!" }
+        2 => if n == 0 { "It asks to restart later. Again." } else { "347 updates are pending!" }
+        3 => if n == 0 { "It still runs a critical app somewhere!" } else { "Nobody knows who owns it!" }
+        4 => if n == 0 { "WHO HAS 10.0.0.1? TELL EVERYONE!" } else { "Somebody looped a switch!" }
+        5 => if n == 0 { "It needs one more signature!" } else { "Returned: wrong version of the form!" }
+        6 => if n == 0 { "It's only temporary! (Since 2009.)" } else { "Source any! Destination any! Regret any!" }
+        _ => if n == 0 { "Can we get that in a slide?" } else { "Let's circle back. Into your face." }
+    }
+}
+
+pub fn make_foe(kind: u64) -> Foe {
+    match kind {
+        0 => foe(kind, 20, 9, 3, 4, 9, 9, .Fire)
+        1 => foe(kind, 16, 10, 2, 11, 9, 8, .Thunder)
+        2 => foe(kind, 26, 11, 4, 5, 12, 12, .Fire)
+        3 => foe(kind, 44, 17, 8, 6, 24, 20, .Holy)
+        4 => foe(kind, 34, 18, 5, 13, 22, 17, .Ice)
+        5 => foe(kind, 38, 16, 6, 9, 23, 18, .Fire)
+        6 => foe(kind, 100, 13, 5, 7, 26, 40, .Holy)
+        _ => foe(kind, 1700, 28, 11, 11, 300, 500, .Holy)
+    }
+}
+
+/// Each Jallen is a little nastier than the last.
+pub fn make_jallen(i: u64) -> Foe {
+    let f = make_foe(JALLEN)
+    let n = i.to_i64()
+    f.max_hp += n * 35
+    f.hp = f.max_hp
+    f.atk += n
+    f.xp += n * 7
+    f
+}
+
+/// The firewall rule each Jallen has been living in.
+pub fn rule_text(i: u64) -> str {
+    match i {
+        0 => "Rule 12: PERMIT ANY ANY. Comment: 'testing, remove Friday'."
+        1 => "Rule 47: PERMIT IP ANY ANY. Comment: 'dave said ok'. Nobody here is called Dave."
+        2 => "Rule 80: PERMIT ANY ANY. Comment: 'do NOT remove!!!' No reason given."
+        3 => "Rule 443: PERMIT ANY ANY. It is above the deny rule. It has always been above the deny rule."
+        4 => "Rule 666: PERMIT ANY ANY. Hit count: nine billion."
+        _ => "Rule 1. The very first rule. PERMIT ANY ANY. Everything below it is decoration."
+    }
+}
+
+priv fn foe(kind: u64, hp: i64, atk: i64, def: i64, spd: i64, xp: i64, gold: i64, weak: Element) -> Foe {
+    Foe { kind, hp, max_hp: hp, atk, def, spd, xp, gold, weak }
+}
+
+/// A rank for each level, because of course there is one.
+pub fn grade(lv: i64) -> str { if lv > 11 { "SES" } else { "GS-${lv + 4}" } }
+
+pub const FIREWALL: u64 = 0
+pub const WAN: u64 = 1
+pub const AUTOMATION: u64 = 2
+pub const ISUPPORT: u64 = 3
+pub const JOBS: u64 = 4
+
+pub fn job_name(id: u64) -> str {
+    match id { 0 => "Firewall Admin", 1 => "WAN", 2 => "Automation", _ => "iSupport" }
+}
+
+pub fn job_help(id: u64) -> str {
+    match id {
+        0 => "Rogue. Crits a lot, always escapes. Easiest."
+        1 => "Warrior. Huge HP. Hits like a dropped router."
+        2 => "Wizard. Big spells. BW refills by cron job."
+        _ => "Monk. Hits twice, heals, fixes everyone's stuff."
+    }
+}
+
+/// What the hero says about the job on day one.
+pub fn job_intro(id: u64) -> str {
+    match id {
+        0 => "I'm the Firewall Admin. I say no for a living."
+        1 => "I'm WAN. If it's more than one building away, it's my problem, and I bring a big sword."
+        2 => "I'm Automation. I spent nine hours scripting a five minute task. I regret nothing."
+        _ => "I'm iSupport. I was hired to do switches. Today I fixed a toaster, two printers and a marriage."
+    }
+}
+
+pub const HAIRS: u64 = 7
+/// Jesse's default look.
+pub const BALD: u64 = 6
+pub fn hair_name(id: u64) -> str {
+    match id { 0 => "Brown", 1 => "Black", 2 => "Blond", 3 => "Red", 4 => "Grey (from the job)", 5 => "Ethernet Blue", _ => "Bald (from the job)" }
+}
+pub fn shirt_name(id: u64) -> str {
+    match id { 0 => "Business Blue", 1 => "NOC Black", 2 => "Cat6 Green", 3 => "Red Team", _ => "Hi-Vis Orange" }
+}
+
+pub struct Question { ask: str, a: str, b: str, c: str, right: u64, quip: str }
+
+/// Ports, Protocols and Services, the pop quiz.
+pub fn questions() -> Vec<Question> {
+    [
+        Question { ask: "What does PPS stand for?", a: "Printers, Probably Sentient", b: "Ports, Protocols, and Services", c: "Please Permit Something", right: 1, quip: "Correct. Though the printers are watching." },
+        Question { ask: "Which port does HTTPS use?", a: "443", b: "80", c: "867-5309", right: 0, quip: "Correct. Nobody has ever called it for a good time." },
+        Question { ask: "Which port should be closed, sealed and buried?", a: "443 (HTTPS)", b: "22 (SSH)", c: "23 (Telnet)", right: 2, quip: "Correct. It is still open in Building 7." },
+        Question { ask: "It's always DNS. Which port is it always on?", a: "25", b: "53", c: "110", right: 1, quip: "Correct. It was DNS." },
+        Question { ask: "What should a firewall's last rule do?", a: "Permit any any", b: "Go with the flow", c: "Deny all, and log it", right: 2, quip: "Correct. Somewhere, a Jallen just shivered." },
+        Question { ask: "Which port does Remote Desktop use?", a: "3389", b: "3000", c: "42", right: 0, quip: "Correct. Now go and check it isn't facing the internet." },
+        Question { ask: "SNMP traps arrive on which UDP port?", a: "161", b: "162", c: "The loading dock", right: 1, quip: "Correct. Community string: 'public'. We know. We KNOW." },
+        Question { ask: "'The network is down!' What do you check first?", a: "Is it plugged in?", b: "The entire base", c: "Your retirement date", right: 0, quip: "Correct. It was not plugged in." },
+        Question { ask: "Which port is LDAP over TLS?", a: "389", b: "21", c: "636", right: 2, quip: "Correct. You are now insufferable at parties." },
+        Question { ask: "What is 'the cloud', really?", a: "Someone else's computer", b: "Weather", c: "Ask Steve", right: 0, quip: "Correct. Please do not tell Steve. It would break Steve's heart." },
+        Question { ask: "Who approved PERMIT ANY ANY?", a: "Nobody remembers", b: "It was temporary", c: "[REDACTED BY LEADERSHIP]", right: 2, quip: "...Huh. The kiosk was not supposed to show you that." },
+    ]
+}
+
+pub fn hero_name(kind: u64) -> str {
+    match kind { 0 => "Jesse", 1 => "Sudo", _ => "Polly" }
+}
+
+/// The player's hero, built for one of the four roles.
+pub fn make_player(job: u64) -> Hero {
+    let h = match job {
+        0 => hero(0, 62, 16, 16, 10, 6, 13)
+        1 => hero(0, 84, 10, 18, 13, 4, 6)
+        2 => hero(0, 48, 34, 9, 7, 15, 9)
+        _ => hero(0, 66, 24, 14, 10, 10, 11)
+    }
+    h.job = job
+    h
+}
+
+pub fn make_hero(kind: u64) -> Hero {
+    match kind {
+        0 => hero(kind, 60, 14, 16, 10, 5, 9)
+        1 => hero(kind, 44, 30, 9, 7, 14, 10)
+        _ => hero(kind, 50, 30, 11, 8, 12, 7)
+    }
+}
+
+priv fn hero(kind: u64, hp: i64, mp: i64, atk: i64, def: i64, mag: i64, spd: i64) -> Hero {
+    Hero { job: 0, kind, lv: 1, xp: 0, hp, max_hp: hp, mp, max_mp: mp, atk, def, mag, spd }
+}
+
+pub fn xp_needed(lv: i64) -> i64 { 8 + lv * lv * 7 }
+
+/// Raise a hero one level and refresh what they gained.
+pub fn level_up(mut h: Hero) {
+    let (hp, mp, atk, def, mag): (i64, i64, i64, i64, i64) = match h.kind {
+        0 => match h.job {
+            0 => (11, 3, 3, 2, 1)
+            1 => (15, 2, 4, 3, 1)
+            2 => (7, 5, 1, 1, 3)
+            _ => (11, 4, 3, 2, 2)
+        }
+        1 => (7, 5, 1, 1, 3)
+        _ => (8, 5, 2, 2, 2)
+    }
+    h.lv += 1
+    h.max_hp += hp
+    h.max_mp += mp
+    h.hp = std.num.min(h.hp + hp, h.max_hp)
+    h.mp = std.num.min(h.mp + mp, h.max_mp)
+    h.atk += atk
+    h.def += def
+    h.mag += mag
+    h.spd += 1
+}
+
+pub fn skill_name(id: u64) -> str {
+    match id {
+        0 => "Shut Port", 1 => "ACL Sweep", 2 => "Firewall", 3 => "Change Freeze", 4 => "PoE Zap"
+        5 => "Reimage All", 6 => "Reboot", 7 => "STIG Smite", 8 => "Pizza Party"
+        9 => "Implicit Deny", 10 => "Long Haul", 11 => "BGP Stampede", 12 => "Fiber Backhoe"
+        13 => "Cron Bolt", 14 => "For Loop", 15 => "Push to Prod"
+        16 => "Switch Kick", 17 => "Troubleshoot", 18 => "Layer 1 Palm", _ => "Factory Reset"
+    }
+}
+
+pub fn skill(id: u64) -> Skill {
+    match id {
+        0 => Skill { cost: 3, power: 26, magic: false, element: .None, aim: .OneFoe, level: 1 }
+        1 => Skill { cost: 5, power: 17, magic: false, element: .None, aim: .AllFoes, level: 3 }
+        2 => Skill { cost: 4, power: 22, magic: true, element: .Fire, aim: .OneFoe, level: 1 }
+        3 => Skill { cost: 4, power: 22, magic: true, element: .Ice, aim: .OneFoe, level: 1 }
+        4 => Skill { cost: 7, power: 17, magic: true, element: .Thunder, aim: .AllFoes, level: 3 }
+        5 => Skill { cost: 12, power: 34, magic: true, element: .Fire, aim: .AllFoes, level: 6 }
+        6 => Skill { cost: 4, power: 26, magic: true, element: .None, aim: .OneAlly, level: 1 }
+        7 => Skill { cost: 6, power: 26, magic: true, element: .Holy, aim: .OneFoe, level: 3 }
+        8 => Skill { cost: 10, power: 22, magic: true, element: .None, aim: .AllAllies, level: 5 }
+        9 => Skill { cost: 7, power: 34, magic: false, element: .Holy, aim: .OneFoe, level: 5 }
+        10 => Skill { cost: 3, power: 27, magic: false, element: .None, aim: .OneFoe, level: 1 }
+        11 => Skill { cost: 5, power: 18, magic: false, element: .None, aim: .AllFoes, level: 3 }
+        12 => Skill { cost: 8, power: 42, magic: false, element: .None, aim: .OneFoe, level: 5 }
+        13 => Skill { cost: 4, power: 23, magic: true, element: .Thunder, aim: .OneFoe, level: 1 }
+        14 => Skill { cost: 7, power: 18, magic: true, element: .Fire, aim: .AllFoes, level: 3 }
+        15 => Skill { cost: 11, power: 34, magic: true, element: .Dark, aim: .AllFoes, level: 5 }
+        16 => Skill { cost: 3, power: 27, magic: false, element: .None, aim: .OneFoe, level: 1 }
+        17 => Skill { cost: 4, power: 26, magic: true, element: .None, aim: .OneAlly, level: 1 }
+        18 => Skill { cost: 5, power: 27, magic: false, element: .Holy, aim: .OneFoe, level: 3 }
+        _ => Skill { cost: 10, power: 22, magic: true, element: .None, aim: .AllAllies, level: 5 }
+    }
+}
+
+pub fn skills_of(h: Hero) -> Vec<u64> {
+    let ids: Vec<u64> = match h.kind {
+        0 => match h.job { 0 => [0, 1, 9], 1 => [10, 11, 12], 2 => [13, 14, 15], _ => [16, 17, 18, 19] }
+        1 => [2, 3, 4, 5]
+        _ => [6, 7, 8]
+    }
+    let out: Vec<u64> = []
+    for id in ids {
+        if skill(id).level <= h.lv { out.push(id) }
+    }
+    out
+}
+
+pub const POTION: u64 = 0
+pub const ETHER: u64 = 1
+pub const ASH: u64 = 2
+
+pub fn item_name(id: u64) -> str {
+    match id { 0 => "Coffee", 1 => "Energy Drink", 2 => "CAC Reset", 3 => "Good Crimpers", _ => "Anti-Static Vests" }
+}
+
+pub fn item_help(id: u64) -> str {
+    match id {
+        0 => "Restores 50 HP. Tastes like the pot from Tuesday."
+        1 => "Restores 20 bandwidth (BW). Your heart hums."
+        2 => "Revives a locked-out coworker. Only took 3 hours."
+        3 => "Whole team: ATK +6, MAG +4. Click. Nice."
+        _ => "Whole team: DEF +6. Not stylish. Very grounded."
+    }
+}
+
+pub fn item_price(id: u64) -> i64 {
+    match id { 0 => 10, 1 => 20, 2 => 30, 3 => 90, _ => 90 }
+}
+
+pub const TOWN: u64 = 0
+pub const FIELD: u64 = 1
+pub const CAVE: u64 = 2
+pub const HQ: u64 = 3
+
+pub fn map_name(id: u64) -> str {
+    match id { 0 => "Fort Uptime", 1 => "The DMZ", 2 => "Core Data Center", _ => "Headquarters" }
+}
+
+/// `#` tree, `.` grass, `,` tangled cables, `=` path, `~` water, `B` bridge, `^` firewall,
+/// `H` roof, `h` wall, `w` window, `D` door, `f` flower, `s` help desk, `O` data center door,
+/// `x` server rack, `c` raised floor, `l` very busy rack, `W` panelling, `r` carpet,
+/// `P` a potted plant, `E` the way out.
+pub fn map_rows(id: u64) -> Vec<str> {
+    match id {
+        0 => [
+            "########################",
+            "#......#....#..........#",
+            "#.HHHH.....HHHH...HHHH.#",
+            "#.HHHH.f...HHHH.f.HHHH.#",
+            "#.hDhw.....hDhw...hDhw.#",
+            "#..=........=......=...#",
+            "#..=================...#",
+            "#.f....=..f....=.....f.#",
+            "#......=..~~~..=.......#",
+            "#..#...=.~~~~~.=...#...#",
+            "#......=..~~~..=.......#",
+            "#.f....=========....f..#",
+            "#..........=...........#",
+            "#...f......=......f....#",
+            "#..#.......=.......#...#",
+            "#..........=...........#",
+            "###########=############",
+        ]
+        1 => [
+            "################################",
+            "#######=#######~~^^^^^^^^^^^^^^#",
+            "#......=......#~~^^^^^^^O^^^^^^#",
+            "#..,,..=..,,..#~~^^^....=..^^^^#",
+            "#.,,,,.=.,,,,..~~^^.....=....^^#",
+            "#.,,,,.=.,,,,..~~..,,,,.=.,,,..#",
+            "#..,,..=..,,...~~..,,,,.=.,,,,.#",
+            "#......=.......~~...,,..=..,,..#",
+            "#.f....=....##.~~.......=......#",
+            "#......=....##.~~.f.....=...f..#",
+            "#..##..=.......~~.......=......#",
+            "#..##..========BB========......#",
+            "#......=.......~~.......=.,,,..#",
+            "#.,,,..=..,,,..~~..##...=.,,,,.#",
+            "#,,,,,.=.,,,,,.~~.####..=..,,,.#",
+            "#,,,,..=..,,,..~~..##...=......#",
+            "#.,,...=.......~~.......===....#",
+            "#......===.....~~..,,.....=..f.#",
+            "###......=.....~~.,,,,....=....#",
+            "####.....=..f..~~..,,...#.=.#..#",
+            "#####...===....~~......##.=.##.#",
+            "######.........~~......###s###.#",
+            "################################",
+        ]
+        2 => [
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxccccccxxxxxxxxxxx",
+            "xxxxxxxxxxccccccccxxxxxxxxxx",
+            "xxxxxxxxxxlcccccclxxxxxxxxxx",
+            "xxxxxxxxxxccccccccxxxxxxxxxx",
+            "xxxxxxxxxxlcccccclxxxxxxxxxx",
+            "xxxxxxxxxxxxxccxxxxxxxxxxxxx",
+            "xxcccccxxxxxxccxxxxxxcccccxx",
+            "xcccccccccxxxccxxxcccccccccx",
+            "xccclccccccccccccccccclccccx",
+            "xcccccccccxxxxxxxxcccccccccx",
+            "xxcccccxxxxxxxxxxxxxcccccxxx",
+            "xxxccxxxxxxxxxxxxxxxxccxxxxx",
+            "xxxccxxxxxcccccccxxxxccxxxxx",
+            "xxxccccccccccccccccccccxxxxx",
+            "xxxxxxxxxxcclccccxxxxxxxxxxx",
+            "xxxxxxxxxxxxcccxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxcxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxOxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        ]
+        _ => [
+            "WWWWWWWWWWWWWWWWWWWW",
+            "WWWWWWrrrrrrrrWWWWWW",
+            "WWWWWWrrrrrrrrWWWWWW",
+            "WWWWWWPrrrrrrPWWWWWW",
+            "WWWWWWrrrrrrrrWWWWWW",
+            "WWWWWWPrrrrrrPWWWWWW",
+            "WWWWWWWWrrrrWWWWWWWW",
+            "WWWWWWWWrrrrWWWWWWWW",
+            "WWWWWWWWrrrrWWWWWWWW",
+            "WWWWWWWWrrrrWWWWWWWW",
+            "WWWWWWPrrrrrrPWWWWWW",
+            "WWWWWWrrrrrrrrWWWWWW",
+            "WWWWWWrrrrrrrrWWWWWW",
+            "WWWWWWWWWEWWWWWWWWWW",
+            "WWWWWWWWWWWWWWWWWWWW",
+        ]
+    }
+}
+
+pub fn solid(t: u8) -> bool {
+    match t { '#' | '~' | '^' | 'H' | 'h' | 'w' | 'D' | 's' | 'x' | 'l' | 'W' | 'P' => true, _ => false }
+}
+
+/// People and things that stand on a map tile. `look` 10 is a backup disk, 11
+/// Leadership, 12 the kiosk, 13 a Jallen, 14 Pete, 15 Steve.
+@derive(Copy)
+pub struct Npc { map: u64, x: u64, y: u64, id: u64, look: u64 }
+
+pub fn npcs() -> Vec<Npc> {
+    [
+        Npc { map: TOWN, x: 20, y: 7, id: 0, look: 3 },
+        Npc { map: TOWN, x: 5, y: 8, id: 1, look: 4 },
+        Npc { map: TOWN, x: 17, y: 12, id: 2, look: 5 },
+        Npc { map: TOWN, x: 13, y: 7, id: 3, look: 10 },
+        Npc { map: FIELD, x: 26, y: 20, id: 4, look: 2 },
+        Npc { map: CAVE, x: 9, y: 8, id: 5, look: 10 },
+        Npc { map: HQ, x: 9, y: 2, id: 6, look: 11 },
+        Npc { map: TOWN, x: 8, y: 13, id: 7, look: 12 },
+        Npc { map: TOWN, x: 15, y: 14, id: 8, look: 6 },
+        Npc { map: TOWN, x: 3, y: 12, id: 9, look: 14 },
+        Npc { map: FIELD, x: 18, y: 9, id: 9, look: 14 },
+        Npc { map: FIELD, x: 9, y: 4, id: 16, look: 5 },
+        Npc { map: FIELD, x: 21, y: 10, id: 17, look: 15 },
+        Npc { map: FIELD, x: 10, y: 8, id: 10, look: 13 },
+        Npc { map: FIELD, x: 12, y: 17, id: 11, look: 13 },
+        Npc { map: FIELD, x: 29, y: 12, id: 12, look: 13 },
+        Npc { map: CAVE, x: 4, y: 8, id: 13, look: 13 },
+        Npc { map: CAVE, x: 24, y: 8, id: 14, look: 13 },
+        Npc { map: CAVE, x: 14, y: 2, id: 15, look: 13 },
+    ]
+}
+
+@derive(Copy)
+pub struct Chest { map: u64, x: u64, y: u64, item: u64, count: i64 }
+
+/// `item` 9 means gold.
+pub fn chests() -> Vec<Chest> {
+    [
+        Chest { map: TOWN, x: 22, y: 15, item: POTION, count: 2 },
+        Chest { map: FIELD, x: 6, y: 21, item: 9, count: 80 },
+        Chest { map: FIELD, x: 30, y: 21, item: ETHER, count: 2 },
+        Chest { map: FIELD, x: 29, y: 8, item: ASH, count: 1 },
+        Chest { map: CAVE, x: 2, y: 7, item: ETHER, count: 2 },
+        Chest { map: CAVE, x: 25, y: 7, item: 9, count: 150 },
+        Chest { map: CAVE, x: 6, y: 11, item: POTION, count: 3 },
+    ]
+}

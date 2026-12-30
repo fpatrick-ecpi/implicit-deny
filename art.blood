@@ -1,0 +1,240 @@
+namespace jrpg
+
+// Pixels: a small canvas, a 5x7 font and sprites typed in as text.
+
+pub const W: u64 = 320
+pub const H: u64 = 208
+
+/// `me` holds the player's own colours: hair, shirt, trousers, skin.
+pub struct Canvas { px: Vec<u32>, font: Vec<u8>, me: [u32; 4] }
+
+/// A sprite letter's colour, using the player's own look for look 0.
+pub fn Canvas.paint(c: Canvas, look: u64, ch: u8) -> u32 {
+    if look == 0 {
+        match ch { 'H' => return c.me[0], 'C' => return c.me[1], 'D' => return c.me[2], 'S' => return c.me[3], _ => {} }
+    }
+    ink(look, ch)
+}
+
+pub fn Canvas.new() -> Canvas {
+    let font: Vec<u8> = []
+    let half: u8 = 0
+    for i in 0..FONT.len() {
+        let c = FONT.byte(i)
+        let v = if c >= 'a' { c - 'a' + 10 } else { c - '0' }
+        if i % 2 == 0 { half = v } else { font.push(half * 16 + v) }
+    }
+    Canvas { px: Vec.filled<u32>(W * H, 0), font: move font, me: [0x7a4a2a, 0x3f6fc9, 0x2a3f7a, 0xf2c090] }
+}
+
+pub fn Canvas.dot(mut c: Canvas, x: i64, y: i64, color: u32) {
+    if x < 0 || y < 0 || x >= 320 || y >= 208 { return }
+    c.px[(y * 320 + x).to_u64()] = color
+}
+
+pub fn Canvas.fill(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, color: u32) {
+    let x0 = std.num.max(0, x)
+    let x1 = std.num.min(320, x + w)
+    for yy in std.num.max(0, y)..std.num.min(208, y + h) {
+        for xx in x0..x1 { c.px[(yy * 320 + xx).to_u64()] = color }
+    }
+}
+
+/// Mix `b` into `a`: `t` runs from 0 (all `a`) to 256 (all `b`).
+pub fn mix(a: u32, b: u32, t: u32) -> u32 {
+    let k = if t > 256 { 256u32 } else { t }
+    let r = ((a / 65536) * (256 - k) + (b / 65536) * k) / 256
+    let g = ((a / 256 % 256) * (256 - k) + (b / 256 % 256) * k) / 256
+    let l = ((a % 256) * (256 - k) + (b % 256) * k) / 256
+    r * 65536 + g * 256 + l
+}
+
+pub fn Canvas.tint(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, color: u32, t: u32) {
+    let x0 = std.num.max(0, x)
+    let x1 = std.num.min(320, x + w)
+    for yy in std.num.max(0, y)..std.num.min(208, y + h) {
+        for xx in x0..x1 {
+            let i = (yy * 320 + xx).to_u64()
+            c.px[i] = mix(c.px[i], color, t)
+        }
+    }
+}
+
+/// The blue window every menu sits in.
+pub fn Canvas.window(mut c: Canvas, x: i64, y: i64, w: i64, h: i64) {
+    c.fill(x + 1, y, w - 2, h, 0x0b0d22)
+    c.fill(x, y + 1, w, h - 2, 0x0b0d22)
+    c.fill(x + 2, y + 1, w - 4, h - 2, 0xe8d9a8)
+    c.fill(x + 1, y + 2, w - 2, h - 4, 0xe8d9a8)
+    for i in 0..(h - 4) { c.fill(x + 2, y + 2 + i, w - 4, 1, mix(0x2c3a86, 0x141736, (i * 256 / (h - 4)).to_u32())) }
+}
+
+/// Draw text and return the x just past it.
+pub fn Canvas.text(mut c: Canvas, x: i64, y: i64, s: str, color: u32) -> i64 {
+    let at = x
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == ' ' { at += 4; continue }
+        if ch < 33 || ch > 126 { continue }
+        let g = (ch - 32).to_u64() * 5
+        let first: u64 = 0
+        while first < 4 && c.font[g + first] == 0 { first += 1 }
+        let last: u64 = 4
+        while last > first && c.font[g + last] == 0 { last -= 1 }
+        for col in first..=last {
+            let bits = c.font[g + col]
+            for row in 0..8 {
+                if (bits >> row.to_u8()) & 1u8 == 1u8 {
+                    c.dot(at + 1, y + row.to_i64() + 1, 0x0b0d22)
+                    c.dot(at, y + row.to_i64(), color)
+                }
+            }
+            at += 1
+        }
+        at += 1
+    }
+    at
+}
+
+pub fn Canvas.text_width(c: Canvas, s: str) -> i64 {
+    let w: i64 = 0
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == ' ' { w += 4; continue }
+        if ch < 33 || ch > 126 { continue }
+        let g = (ch - 32).to_u64() * 5
+        for col in 0..5 { if c.font[g + col] != 0 { w += 1 } }
+        w += 1
+    }
+    w
+}
+
+pub fn Canvas.text_right(mut c: Canvas, x: i64, y: i64, s: str, color: u32) {
+    let w = c.text_width(s)
+    let _ = c.text(x - w, y, s, color)
+}
+
+pub fn Canvas.text_mid(mut c: Canvas, y: i64, s: str, color: u32) {
+    let w = c.text_width(s)
+    let _ = c.text(160 - w / 2, y, s, color)
+}
+
+/// Colours for each letter in a sprite. `look` picks whose clothes they are.
+priv fn ink(look: u64, ch: u8) -> u32 {
+    let (hair, cloth, dark, trim): (u32, u32, u32, u32) = match look {
+        0 => (0xb5542a, 0x3f6fc9, 0x2a3f7a, 0xf0c050)
+        1 => (0x5a3a9a, 0xb03a6a, 0x702050, 0xf6e3a0)
+        2 => (0xe6d27a, 0xe9ecf2, 0x8fa6c0, 0x46b07a)
+        3 => (0xd8d8e0, 0x6a4a9a, 0x46306a, 0xe0b050)
+        4 => (0x7a4a2a, 0x4a9a52, 0x2e6438, 0xf0f0f0)
+        5 => (0x33302e, 0xb0803a, 0x6e4c20, 0x5a3a20)
+        6 => (0xc8452e, 0xf08a2a, 0x7a3a5a, 0xffffff)
+        14 => (0x2c7a3a, 0x8a3a9a, 0x5a2468, 0xf0c050)
+        15 => (0xe8d9a0, 0xf4f8ff, 0x9ac4f0, 0xffd24a)
+        _ => (0x33302e, 0x777777, 0x444444, 0xffffff)
+    }
+    match ch {
+        'o' => 0x15121e, 'S' => if look == 14 { 0x7cc86a } else if look == 3 { 0xc98e62 } else { 0xf2c090 }, 'E' => 0x1c1830, 'B' => 0x5c3a24
+        'H' => hair, 'C' => cloth, 'D' => dark, 'G' => trim
+        'w' => 0xffffff, 'e' => 0x20162a, 'm' => 0x7a2036
+        'g' => 0x62c46a, 'K' => 0xb89a74, 'k' => 0xf0dcb4
+        'r' => 0xd8433c, 'R' => 0x96283a, 'b' => 0xe6e2d0
+        'p' => 0x7a5ab0, 'P' => 0x4e3880, 'n' => 0x3c8a4c
+        'y' => 0xe8b83c, 'v' => 0x4a2a6a, 'V' => 0x2e1846, 'u' => 0x0c0814, 'z' => 0xff5a3c
+        'a' => 0x7fd6ff, 'A' => 0x3f86d8, 'i' => 0xe4faff
+        _ => 0xff00ff
+    }
+}
+
+/// How to draw a sprite: size, mirroring, a wash of colour, and recolouring.
+@derive(Copy)
+pub struct Stamp { look: u64 = 9, scale: i64 = 1, flip: bool = false, half: bool = false, wash: u32 = 0, wash_t: u32 = 0, skip_foot: u64 = 0 }
+
+/// `rows` is the sprite; with `half` set only its left side is stored.
+pub fn Canvas.sprite(mut c: Canvas, rows: [str], x: i64, y: i64, s: Stamp) {
+    for r in 0..rows.len() {
+        let line = rows[r].len()
+        let full = if s.half { line * 2 } else { line }
+        for q in 0..full {
+            let from = if s.flip { full - 1 - q } else { q }
+            let side = if from >= line { full - 1 - from } else { from }
+            let ch = rows[r].byte(side)
+            if ch == '.' { continue }
+            if s.skip_foot == 1 && r + 2 >= rows.len() && q < full / 2 { continue }
+            if s.skip_foot == 2 && r + 2 >= rows.len() && q >= full / 2 { continue }
+            let base = c.paint(s.look, ch)
+            let top = r == 0 || rows[r - 1].len() <= side || rows[r - 1].byte(side) != ch
+            let highlight = top && ch != 'o' && ch != 'E' && ch != 'e' && ch != 'u'
+            let shaded = if highlight { mix(base, 0xffeac2, 59) } else if q * 3 >= full * 2 { mix(base, 0x241433, 63) } else { base }
+            let color = mix(shaded, s.wash, s.wash_t)
+            c.fill(x + q.to_i64() * s.scale, y + r.to_i64() * s.scale, s.scale, s.scale, color)
+        }
+    }
+}
+
+pub fn person_front() -> Vec<str> {
+    ["..oooo", ".oHHHH", "oHHHHH", "oHHHHH", "oHHSSH", "oHSSSS", "oHSESS", ".oSESS",
+     "..oSSS", ".oCCCC", "oCCCCG", "oSCCCG", "oSoCCC", ".ooDDD", "..oBBo", "..oooo"]
+}
+
+pub fn person_back() -> Vec<str> {
+    ["..oooo", ".oHHHH", "oHHHHH", "oHHHHH", "oHHHHH", "oHHHHH", "oHHHHH", ".oHHHH",
+     "..oHHH", ".oCCCC", "oCCCCC", "oSCCCC", "oSoCCC", ".ooDDD", "..oBBo", "..oooo"]
+}
+
+pub fn person_side() -> Vec<str> {
+    ["...oooooo...", "..oHHHHHHo..", ".oHHHHHHHHo.", ".oHHHHHHHHo.", ".oSSHHHHHHo.", ".oSSSHHHHHo.",
+     ".oESSSHHHHo.", ".oESSSHHHo..", "..oSSSSHo...", "..oCCCCCo...", "..oGCSCCCo..", "..oGCSCCCo..",
+     "..oCCSCCo...", "..oDDDDDo...", "...oBBBBo...", "...oooooo..."]
+}
+
+/// Weapons, held out to the left: 0 to 2 as below; 10 to 13 are the player's,
+/// by role: crimping dagger, cable cutter, wand with a cursor, patch cord.
+pub fn weapon(kind: u64) -> Vec<str> {
+    match kind {
+        0 => ["oo......", "owo.....", ".owo....", "..owo...", "...owoy.", "....oyo.", "....yoB."]
+        10 => ["........", "........", "..oo....", "..owo...", "...owoy.", "....ryo.", "....roB."]
+        11 => ["oooo....", "owwwo...", "owwwwo..", "owwwwwo.", ".owwowy.", "..oooyB.", ".....yBB"]
+        12 => ["ggg.....", "gwg.....", "gggoo...", "...oAo..", "....oAo.", ".....oAo", "......oo"]
+        13 => ["........", "........", ".aa.....", "aAAa..aa", "aww.aa.a", ".....aAA", "......aa"]
+        1 => [".aa.....", "aiAa....", ".aAB....", "...BB...", "....BB..", ".....BB."]
+        _ => [".yy.....", "ywyo....", "yyyo....", ".ooBB...", "....BB..", ".....B.."]
+    }
+}
+
+pub fn foe_art(kind: u64) -> Vec<str> {
+    match kind {
+        0 => ["......oooooo", "......owwwww", "......owooow", "......owwwww", "..oooooooooo", ".oKKKKKKKKKK", ".okkkkkkkkkk", ".okkwwwkkkkk", ".okkweekkkkk", ".okkweekkkkk", ".okkkkkkkkkk", ".okkoooooooo", ".okkowwwwwww", ".okkkowwwwww", ".oKKKowrrwrr", "..ooooowwwww", ".....owooooo", ".....owwwwww", ".....ooooooo"]
+        1 => ["......oooooo", "....ooiiiiii", "...oiiiiiiii", "..oiiiiiiiii", "..oiiieeiiii", "..oiiieeiiii", "..oiiieeiiii", "..oiiiiiiiii", "ooaiiiiiieee", "oiaiiiiiieee", ".oaaiiiiiiee", "..oaaiiiiiii", "..oaaaiiiiii", "..oaaaaiiiii", "..oaaooaaiia", "..oao..oaaoa", "...o....oo.o"]
+        2 => ["..oooooooooo", ".oKooooooooo", ".oKoAAAAAAAA", ".oKoAwwwAAAA", ".oKoAweeAAAA", ".oKoAweeAAAA", ".oKoAAAAAAAA", ".oKoAAAAAwww", ".oKoAAAAwwAA", ".oKooooooooo", ".oKKKKKKKKKK", "okkkkkkkkkkk", "okoookoookoo", "okkkkkkkkkkk", "okkoooookkkk", "oooooooooooo"]
+        3 => ["..oooooooooo", "..onnnnnnnnn", "..ongggggggg", "..onoooooooo", "..ongggggggg", "..ongwwwgggg", "..ongwrwgggg", "..ongwwwgggg", "..ongggggggg", "ooongmwmwmwm", "ogongmmmmmmm", "oggogggggggg", ".oggnggggggg", "..oonggggzgg", "...ongggggzz", "...onnnnnnnn", "...ooggooooo", "....oggo....", "....oooo...."]
+        4 => ["........oooo", ".....ooopppp", "....oppppppp", "..ooPppppppp", ".oPPpppppppp", "oPPppwwwpppp", "oPPppweepppp", "oPPppweepppp", "oPPppppppppp", ".oPPppppooww", "..oPPPPPpooo", "...ooooooooo", "....oyo..oyo", "...oyyo.oyyo", "...ooyyoooyy", "....oyo...oy", "....oo....oo"]
+        5 => ["..oooooooooo", "..owwwwwwwww", "..owooowoooo", "..owwwwwwwww", "..owweeewwww", "..owweeewwww", "..owwwwwwwww", "..owwwwwoooo", "..owwwwomrrr", "..owwwwwwwww", "..owoooowooo", "..owwwwwwwww", "..owrrrrrrrr", "..owrRRRRRRR", "..owrrrrrrrr", "..owwwwwwwww", "..oooooooooo", "....oKo.....", "...oooo....."]
+        6 => ["..o.........", ".oyo........", ".oyyo..ooooo", "..oyyoorrrrr", "...oorrrrrrr", "...oroorrrrr", "...orwwoorrr", "...orwwewrrr", "o..orrwwrrrr", "ro.orrrrrrrr", "rroormwmwmwm", "orrorrmmmmmm", ".orrrrrrrrrr", "..orRrkkkkkk", "...oRrkkkkkk", "...oRrkkkkkk", "...oRrkkkkkk", "....oRRRrrrr", "....orro.ooo", "...orrro....", "...ooooo...."]
+        _ => ["..........oooooo", ".........oHHHHHH", "........oHHHHHHH", "........oHHHHHHH", "........oHHSSSSS", "........oHSSSSSS", "........oeeeeeee", "........oSezzeeS", "........oSSeeSSS", "........oSSSSSSS", "........oSSmwwww", ".........oSSmmmm", "..........oSSSSS", "......oooooooSSS", "....oovvvvvvwwSS", "...ovvvvvvvvvwwr", "..ovvvvvvvvvvvwr", "..ovvvvvvvvvvvrr", ".ovvvvvvvvvvvvwr", ".ovvvoVvvvvvvvvr", ".ovvvoVvvyyvvvvr", "ovvvo.oVvyyvvvVr", "ovvvo.oVvvvvvvVv", "ovvvo.oVvvvvvvVv", "oSSSo.oVvvvvvvVv", "oSSSo.oVVVVVVVVV", ".ooo..oVVVVVVoVV", "......oVVVVVo...", "......oVVVVVo...", "......ooooooo..."]
+    }
+}
+
+/// A backup disk, the kind on every save button.
+pub fn disk_art() -> Vec<str> {
+    ["oooooooo", "oAAowwww", "oAAowwoo", "oAAowwoo", "oAAowwww", "oAAAoooo", "oAAAAAAA", "oAiiiiii", "oAiooooo", "oAiiiiii", "oAiooooo", "oAiiiiii", "oooooooo"]
+}
+
+pub fn kiosk_art() -> Vec<str> {
+    [".ooooooo", "okkkkkkk", "okoooooo", "okoAAAwA", "okoAAAAA", "okoAAAAw", "okoAAAAA", "okoAAAAw", "okoooooo", "okkkkkyy", ".ooKKKKK", "...oKKKK", "...oKKKK", "...oKKKK", "..okkkkk", "..oooooo"]
+}
+
+pub fn crystal_art() -> Vec<str> {
+    [".....o", "....oi", "...oia", "...oia", "..oiaa", "..oiaa", ".oiaaa", ".oaaaA", "..oaaA", "..oaAA", "...oAA", "...oAA", "....oA", ".....o"]
+}
+
+pub fn chest_art(open: bool) -> Vec<str> {
+    if open {
+        ["..oooooooooo", ".oBuuuuuuuuu", ".oBuuuuuuuuu", ".oyyyyyyyyyy", ".oBBBBBBBByy", ".oBBBBBBBBoo", ".oBBBBBBBByy", ".oyyyyyyyyyy", ".ooooooooooo"]
+    } else {
+        ["...ooooooooo", "..oBBBBBBBBB", ".oBBBBBBBBBB", ".oyyyyyyyyyy", ".oBBBBBBBByy", ".oBBBBBBBBoo", ".oBBBBBBBByy", ".oyyyyyyyyyy", ".ooooooooooo"]
+    }
+}
+
+/// Five column bytes per character, from space to `~`; bit 0 is the top row.
+const FONT: str = "000000000000005f00000007000700147f147f14242a7f2a12231308646236495522500005030000001c2241000041221c00082a1c2a0808083e080800503000000808080808006060000020100804023e5149453e00427f400042615149462141454b311814127f1027454545393c4a49493001710905033649494936064949291e003636000000563600000814224100141414141400412214080201510906324979413e7e1111117e7f494949363e414141227f4141221c7f494949417f090909013e4149497a7f0808087f00417f41002040413f017f081422417f404040407f020c027f7f0408107f3e4141413e7f090909063e4151215e7f09192946464949493101017f01013f4040403f1f2040201f3f4038403f631408146307087008076151494543007f41410002040810200041417f0004020102044040404040000102040020545454787f484444383844444420384444487f3854545418087e0901020c5252523e7f0804047800447d40002040443d007f1028440000417f40007c041804787c0804047838444444387c14141408081414187c7c080404084854545420043f4440203c4040207c1c2040201c3c4030403c44281028440c5050503c4464544c44000836410000007f0000004136080008082a1c08"

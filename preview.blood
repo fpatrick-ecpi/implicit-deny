@@ -1,0 +1,16 @@
+namespace jrpg.preview
+
+// Offline listening copy. The game never needs to read this file.
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, audio.Error } {
+    let demo: Vec<i16> = []
+    for song in [jrpg.TITLE, jrpg.VILLAGE, jrpg.VALE, jrpg.DEEP, jrpg.FIGHT, jrpg.THRONE, jrpg.FURY, jrpg.DAWN] {
+        let music = jrpg.score(song)
+        let count = std.num.min(music.len() / 8, jrpg.RATE * 5)
+        for i in 0..count {
+            let fade = std.num.min(4800, std.num.min(i, count - i))
+            demo.push((music[i].to_i64() * fade.to_i64() / 4800).to_i16())
+        }
+    }
+    let wave = audio.encode_wav_pcm16(demo.view_of(), jrpg.RATE.to_u32(), 1)?
+    std.sys.Fs.write("shots/implicit-deny.wav", wave)?
+}

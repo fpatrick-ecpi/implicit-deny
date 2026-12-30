@@ -1,0 +1,319 @@
+namespace jrpg
+
+fn ready() -> Game {
+    let g = Game.new(7)
+    g.begin()
+    g.scene = .World
+    g.fade = 0
+    g
+}
+
+fn run_ticks(mut g: Game, n: u64, held: Option<Button>) { for i in 0..n { g.tick(held) } }
+
+test "every map row is the same width" {
+    for id in 0..4 {
+        let rows = map_rows(id)
+        for r in rows { assert r.len() == rows[0].len() }
+    }
+}
+
+test "everyone and every chest can be reached on foot" {
+    let starts: [(u64, u64); 4] = [(11, 12), (7, 2), (13, 17), (9, 12)]
+    for n in npcs() {
+        let g = ready()
+        g.go(n.map, starts[n.map].0, starts[n.map].1)
+        assert jrpg.bot.route(g, n.x, n.y, true).is_some()
+    }
+    for c in chests() {
+        let g = ready()
+        g.go(c.map, starts[c.map].0, starts[c.map].1)
+        assert jrpg.bot.route(g, c.x, c.y, true).is_some()
+    }
+}
+
+test "trees stop the hero and paths do not" {
+    let g = ready()
+    g.go(TOWN, 1, 1)
+    run_ticks(mut g, 60, .Some(.Left))
+    assert g.x == 1 && g.y == 1
+    run_ticks(mut g, 60, .Some(.Right))
+    assert g.x > 1
+}
+
+test "the data center stays shut until Eddie signs you in" {
+    let g = ready()
+    g.go(FIELD, 24, 3)
+    run_ticks(mut g, 80, .Some(.Up))
+    assert g.map == FIELD && g.scene == .Talk
+    g.scene = .World
+    g.met_elder = true
+    run_ticks(mut g, 80, .Some(.Up))
+    assert g.map == CAVE
+}
+
+test "a chest gives its treasure once" {
+    let g = ready()
+    g.go(TOWN, 22, 14)
+    g.fade = 0
+    g.face = .Down
+    let had = g.items[POTION]
+    g.press(.Ok)
+    assert g.items[POTION] == had + 2
+    g.scene = .World
+    g.press(.Ok)
+    assert g.items[POTION] == had + 2
+}
+
+test "a weakness hurts more" {
+    let g = ready()
+    g.party[1].mag = 100
+    let fire = hit_with(g.party[1], 2)
+    let ice = hit_with(g.party[1], 3)
+    assert fire > ice
+}
+
+/// Damage a slime with 9999 HP takes from one spell.
+fn hit_with(h: Hero, spell: u64) -> i64 {
+    let g = ready()
+    g.party = [h]
+    let s = make_foe(SLIME)
+    s.hp = 9999
+    g.start_battle([s], false)
+    run_ticks(mut g, 70, .None)
+    g.battle.foes[0].spd = 0
+    g.press(.Down)
+    g.press(.Ok)
+    if spell == 3 { g.press(.Down) }
+    g.press(.Ok)
+    g.press(.Ok)
+    run_ticks(mut g, 3, .None)
+    9999 - g.battle.foes[0].hp
+}
+
+test "spells cannot be cast without the MP" {
+    let g = ready()
+    g.party[0].mp = 0
+    g.start_battle([make_foe(SLIME)], false)
+    run_ticks(mut g, 70, .None)
+    g.press(.Down)
+    g.press(.Ok)
+    g.press(.Ok)
+    assert g.battle.phase == .Skills && g.battle.orders.len() == 0
+}
+
+test "losing costs nothing but dignity" {
+    let g = ready()
+    g.gold = 100
+    g.start_battle([make_foe(SLIME)], false)
+    run_ticks(mut g, 70, .None)
+    g.party[0].hp = 0
+    g.party[1].hp = 0
+    g.battle.phase = .Acting
+    run_ticks(mut g, 60, .None)
+    assert g.battle.phase == .Lost
+    g.press(.Ok)
+    assert g.map == TOWN && g.gold == 100 && g.party[0].hp == g.party[0].max_hp && g.party[0].lv == 2 && g.party[1].lv == 2
+}
+
+test "the shop takes gold and never sells what you cannot afford" {
+    let g = ready()
+    g.gold = 20
+    g.buy(3)
+    assert !g.arms && g.gold == 20
+    g.buy(0)
+    assert g.gold == 10 && g.items[POTION] == 6
+}
+
+test "a save brings back the same game" {
+    let g = ready()
+    g.go(FIELD, 7, 5)
+    g.gold = 321
+    g.met_elder = true
+    g.opened[2] = true
+    g.party.push(make_hero(2))
+    level_up(mut g.party[1])
+    g.name = "Max"
+    g.hair = 5
+    g.job = ISUPPORT
+    g.party[0] = make_player(ISUPPORT)
+    g.gone[4] = true
+    g.pete = 3
+    g.steve = 2
+    let saved = pack(g)
+    let .Some(back) = unpack(saved) else { assert false; return }
+    assert pack(back) == saved
+    assert back.party.len() == 3 && back.gold == 321 && back.opened[2]
+    assert back.name == "Max" && back.hair == 5 && back.job == ISUPPORT && back.party[0].job == ISUPPORT && back.gone[4] && !back.gone[3] && back.pete == 3 && back.steve == 2
+}
+
+test "saving and loading go through the file" {
+    provide { std.sys.MemFs } {
+        let g = ready()
+        g.gold = 77
+        g.want_save = true
+        g.sync_file("t.save")
+        g.gold = 0
+        g.want_load = true
+        g.sync_file("t.save")
+        assert g.gold == 77
+    }
+}
+
+test "damaged saves are refused, not trusted" (seed: u64, mut random: std.Tape) {
+    let good = pack(ready())
+    assert unpack("").is_none()
+    assert unpack("hello there").is_none()
+    let cut = random.pick(good.len() - 3)
+    assert unpack(good[0..cut]).is_none()
+}
+
+test "random button mashing never breaks the game" (seed: u64, mut random: std.Tape) {
+    let g = Game.new(random.pick(100000))
+    let all: [Button; 6] = [.Up, .Down, .Left, .Right, .Ok, .Back]
+    for i in 0..3000 {
+        let b = all[random.pick(6)]
+        if i % 3 == 0 { g.press(b) }
+        g.tick(.Some(b))
+        for h in g.party { assert h.hp >= 0 && h.hp <= h.max_hp && h.mp >= 0 && h.mp <= h.max_mp }
+        assert g.gold >= 0
+        for n in g.items { assert n >= 0 }
+    }
+}
+
+test "the game can be finished from the title screen" {
+    let g = Game.new(2026)
+    let t = jrpg.bot.Tally {}
+    while g.scene != .Ending && t.ticks < 400000 { jrpg.bot.drive(mut g, mut t) }
+    assert g.scene == .Ending
+    assert g.won && g.jallens_left() == 0
+}
+
+test "an account can be made for anyone" {
+    let g = Game.new(1)
+    g.press(.Ok)
+    assert g.scene == .Create && g.name == "Jesse" && hair_name(g.hair).starts_with("Bald")
+    for i in 0..5 { g.press(.Back) }
+    for ch in ["Z", "o", "e"] { g.type_letter(ch) }
+    g.press(.Ok)
+    g.press(.Left)
+    assert g.hair == BALD - 1
+    for i in 0..3 { g.press(.Down) }
+    g.press(.Right)
+    g.press(.Right)
+    g.press(.Ok)
+    g.press(.Ok)
+    assert g.scene == .Talk && g.name == "Zoe" && g.job == AUTOMATION && g.party[0].job == AUTOMATION && g.party[0].mag == 15
+}
+
+test "a Jallen lets others in, and stays deleted" {
+    let g = ready()
+    g.target = 0
+    g.start_battle([make_jallen(0)], false)
+    g.battle.rule = 0
+    g.battle.foes[0].hp = 9000
+    let most: u64 = 0
+    for i in 0..4000 {
+        for h in 0..g.party.len() { g.party[h].hp = g.party[h].max_hp }
+        if i % 5 == 0 && g.battle.phase != .Won { g.press(.Ok) }
+        g.tick(.None)
+        most = std.num.max(most, g.battle.foes.len())
+    }
+    assert most > 1 && most <= 3
+    for i in 0..g.battle.foes.len() { g.battle.foes[i].hp = 0 }
+    for i in 0..600 { if i % 5 == 0 { g.press(.Ok) }; g.tick(.None) }
+    assert g.gone[0] && g.jallens_left() == 5
+}
+
+test "every quiz answer pays once" {
+    let g = ready()
+    let was = g.gold
+    let all = questions()
+    for q in all {
+        g.scene = .Quiz
+        g.cursor = q.right
+        g.press(.Ok)
+    }
+    assert g.quiz == all.len() && g.gold == was + 25 * all.len().to_i64()
+    g.scene = .Quiz
+    g.quiz = 0
+    g.cursor = 2
+    g.press(.Ok)
+    assert g.quiz == 0
+}
+
+fn rows_needed(c: Canvas, s: str, width: i64) -> u64 {
+    let x: i64 = 0
+    let rows: u64 = 1
+    for word in s.split(" ") {
+        let w = c.text_width(word)
+        if x + w > width { x = 0; rows += 1 }
+        x += w + 4
+    }
+    rows
+}
+
+test "everything said fits its window" {
+    let c = Canvas.new()
+    let g = Game.new(5)
+    for id in 0..18 {
+        // Leadership's speech is included; everyone gets asked more than once.
+        for again in 0..12 {
+            g.scene = .World
+            for n in npcs() {
+                if n.id != id { continue }
+                g.go(n.map, n.x, n.y + 1)
+                g.scene = .World
+                g.face = .Up
+                g.press(.Ok)
+                for l in g.lines { assert rows_needed(c, l.text, 284) <= 3 }
+            }
+        }
+    }
+    for i in 0..5 { assert c.text_width(item_help(i)) <= 280 }
+    for i in 0..JOBS { assert c.text_width(job_help(i)) <= 280 && rows_needed(c, job_intro(i), 284) <= 3 }
+    for i in 0..HAIRS { assert c.text_width(hair_name(i)) <= 120 }
+    for q in questions() {
+        assert rows_needed(c, q.ask, 252) <= 3
+        for a in [q.a.clone(), q.b.clone(), q.c.clone()] { assert c.text_width(a) <= 236 }
+    }
+    for k in 0..8 {
+        for n in 0..2 { assert c.text_width(foe_move(k, n)) <= 270 }
+        for r in foe_art(k) { assert r.len() == foe_art(k)[0].len() }
+    }
+}
+
+test "every role learns its own skills, and they fit the menu" {
+    let c = Canvas.new()
+    let seen: Vec<u64> = []
+    for job in 0..JOBS {
+        let h = make_player(job)
+        assert skills_of(h).len() > 0
+        for i in 0..8 { level_up(mut h) }
+        let known = skills_of(h)
+        assert known.len() >= 3 && known.len() <= 4
+        for id in known {
+            assert !seen.contains(id) && c.text_width(skill_name(id)) <= 76
+            seen.push(id)
+        }
+    }
+}
+
+test "iSupport hits twice and Automation refills" {
+    let g = ready()
+    g.party = [make_player(ISUPPORT)]
+    let s = make_foe(SLIME)
+    s.hp = 9999
+    s.spd = 0
+    g.start_battle([s], false)
+    run_ticks(mut g, 70, .None)
+    g.press(.Ok)
+    g.press(.Ok)
+    run_ticks(mut g, 3, .None)
+    assert g.battle.pops.len() == 2
+    let a = ready()
+    a.party = [make_player(AUTOMATION)]
+    a.party[0].mp = 5
+    a.start_battle([make_foe(SLIME)], false)
+    run_ticks(mut a, 70, .None)
+    assert a.party[0].mp == 7
+}

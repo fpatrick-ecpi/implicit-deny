@@ -1,0 +1,96 @@
+namespace jrpg
+
+// Blood bindings for the macOS playback device. OpenAL copies PCM on upload.
+// Destroying the context releases all its buffers and sources together.
+pub extern service Speaker {
+    fn open(null_name: u64) -> u64 = "alcOpenDevice"
+    fn context(device: u64, null_attributes: u64) -> u64 = "alcCreateContext"
+    fn select(ctx: u64) -> u8 = "alcMakeContextCurrent"
+    fn destroy(ctx: u64) = "alcDestroyContext"
+    fn close(device: u64) -> u8 = "alcCloseDevice"
+    fn source(count: i32, mut id: u32) = "alGenSources"
+    fn buffer(count: i32, mut id: u32) = "alGenBuffers"
+    fn upload(id: u32, format: i32, @ptr data: [i16], bytes: i32, rate: i32) = "alBufferData"
+    fn param(id: u32, key: i32, val: i32) = "alSourcei"
+    fn gain(id: u32, key: i32, val: f32) = "alSourcef"
+    fn play(id: u32) = "alSourcePlay"
+    fn stop(id: u32) = "alSourceStop"
+    fn error() -> i32 = "alGetError"
+    fn read(id: u32, key: i32, mut val: i32) = "alGetSourcei"
+}
+
+pub struct Sound {
+    device: u64, ctx: u64, clips: Vec<u32>, voices: Vec<u32>
+    current: u64 = CUES, next: u64 = 1, muted: bool = false
+}
+
+pub fn Sound.shutdown(s: Sound) needs { Speaker } {
+    if s.ctx != 0 {
+        let _ = Speaker.select(0)
+        Speaker.destroy(s.ctx)
+    }
+    if s.device != 0 { let _ = Speaker.close(s.device) }
+}
+
+pub fn Sound.start() -> Sound needs { Speaker } {
+    let s = Sound { device: Speaker.open(0), ctx: 0, clips: [], voices: [] }
+    if s.device == 0 { return s }
+    s.ctx = Speaker.context(s.device, 0)
+    if s.ctx == 0 || Speaker.select(s.ctx) == 0 { return s }
+    for i in 0..5 {
+        let id: u32 = 0
+        Speaker.source(1, mut id)
+        Speaker.gain(id, 0x100a, if i == 0 { 0.39 } else { 0.58 })
+        if i == 0 { Speaker.param(id, 0x1007, 1) }
+        if Speaker.error() != 0 { return s }
+        s.voices.push(id)
+    }
+    for i in 0..CUES {
+        let id: u32 = 0
+        Speaker.buffer(1, mut id)
+        let data = if i < NAV { score(i) } else { effect(i) }
+        Speaker.upload(id, 0x1101, data.view_of(), (data.len() * 2).to_i32(), RATE.to_i32())
+        if Speaker.error() != 0 { return s }
+        s.clips.push(id)
+    }
+    s
+}
+
+pub fn Sound.cue(mut s: Sound, id: u64) needs { Speaker } {
+    if s.muted || s.clips.len() != CUES || id >= CUES { return }
+    let music = id < NAV
+    if music && id == s.current { return }
+    let voice = s.voices[if music { 0 } else { s.next }]
+    if music { s.current = id } else { s.next = s.next % 4 + 1 }
+    Speaker.stop(voice)
+    Speaker.param(voice, 0x1009, s.clips[id].to_i32())
+    Speaker.play(voice)
+}
+
+pub fn Sound.toggle(mut s: Sound) needs { Speaker } {
+    s.muted = !s.muted
+    s.current = CUES
+    for v in s.voices { Speaker.stop(v) }
+}
+
+pub fn hit_cue(f: Fx) -> u64 {
+    if f.heal { return HEAL }
+    if f.slash { return if f.hero { FOE_HIT } else { CUT } }
+    match f.element { .Fire => BURN, .Ice => FROST, .Thunder => SPARK, .Holy => LIGHT, .Dark => NIGHT, _ => CUT }
+}
+
+pub fn Sound.update(mut s: Sound, g: Game) needs { Speaker } {
+    if g.scene == .Battle {
+        if g.battle.phase == .Won || g.battle.phase == .Lost {
+            if s.current != CUES {
+                Speaker.stop(s.voices[0])
+                s.current = CUES
+                s.cue(if g.battle.phase == .Won { VICTORY } else { DEFEAT })
+            }
+            return
+        }
+        if g.battle.phase == .Intro && s.current != theme(g) { s.cue(ENCOUNTER) }
+        if g.battle.fx.len() > 0 && g.battle.fx[0].age == 0 { s.cue(hit_cue(g.battle.fx[0])) }
+    }
+    s.cue(theme(g))
+}

@@ -1,0 +1,27 @@
+namespace jrpg
+
+test "every score and cue has a clean attack and audible headroom" {
+    for i in 0..CUES {
+        let samples = if i < NAV { score(i) } else { effect(i) }
+        assert samples.len() > 0 && samples[0] > -28000 && samples[0] < 28000
+        let peak: i64 = 0
+        for v in samples {
+            let a = v.to_i64()
+            peak = std.num.max(peak, std.num.max(a, -a))
+        }
+        assert peak > 500 && peak < 31457
+    }
+}
+
+test "music follows the map and the king's second phase" {
+    let g = Game.new(10)
+    assert theme(g) == TITLE
+    g.scene = .World
+    for i in 0..3 { g.map = i; assert theme(g) == i + 1 }
+    g.start_battle([make_foe(KING)], true)
+    assert theme(g) == THRONE
+    g.battle.enraged = true
+    assert theme(g) == FURY
+    g.scene = .Ending
+    assert theme(g) == DAWN
+}

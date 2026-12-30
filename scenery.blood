@@ -1,0 +1,271 @@
+namespace jrpg
+
+// A stepped ellipse keeps the edges on the same pixel grid as the sprites.
+priv fn oval(mut c: Canvas, x: i64, y: i64, rx: i64, ry: i64, col: u32) {
+    for j in 0i64..(ry + 1) {
+        let span = ((ry * ry - j * j) * rx * rx).to_u64().isqrt().to_i64() / ry
+        c.fill(x - span, y - j, span * 2 + 1, 1, col)
+        if j > 0 { c.fill(x - span, y + j, span * 2 + 1, 1, col) }
+    }
+}
+
+priv fn pine(mut c: Canvas, x: i64, y: i64, h: i64, shade: u32, face: u32) {
+    c.fill(x - 1, y - h, 2, h, shade)
+    for i in 0i64..(h - 2) {
+        let w = (i + i % (h / 4)) / 4
+        c.fill(x - w, y - h + i, w + 1, 1, face)
+        c.fill(x, y - h + i, w + 1, 1, shade)
+    }
+}
+
+priv fn peaks(mut c: Canvas, base: i64, h: i64, seed: i64, left: u32, right: u32, snow: u32) {
+    for x in 0i64..320 {
+        let k = (x + seed) % (h * 3)
+        let d = std.num.min(k, h * 3 - k)
+        let top = base - h + d * 2 / 3 + speck(x / 3, seed, 3)
+        let ridge = if k < h { (base - top) / 4 } else { (base - top) * 3 / 4 }
+        c.fill(x, top, 1, base - top, if k < h { right } else { left })
+        if k < h { c.fill(x, base - ridge, 1, ridge, left) }
+        let cap = h / 4 - d / 2 + speck(x / 2, seed, 4)
+        if cap > 0 { c.fill(x, top, 1, cap, snow) }
+    }
+}
+
+priv fn tower(mut c: Canvas, x: i64, y: i64, base: i64) {
+    c.fill(x - 5, y, 11, base - y, 0x231835)
+    c.fill(x - 5, y, 3, base - y, 0x483058)
+    for j in 0i64..15 { c.fill(x - j / 2, y - 14 + j, 1 + j / 2 * 2, 1, 0x18142c) }
+    c.fill(x, y - 19, 1, 6, 0x1a112e)
+    c.fill(x + 1, y - 19, 6, 2, 0xec664a)
+    c.fill(x + 5, y - 17, 4, 1, 0xfe9857)
+    for j in 0i64..2 { c.fill(x - 2 + j * 4, y + 5, 1, 4, 0xffc268) }
+}
+
+pub fn twilight(g: Game, mut c: Canvas) {
+    for y in 0i64..150 {
+        let col = if y < 85 { mix(0x100f32, 0x563669, (y * 3).to_u32()) } else { mix(0x563669, 0xff9961, ((y - 85) * 4).to_u32()) }
+        c.fill(0, y, 320, 1, col)
+    }
+    for i in 0i64..108 {
+        let x = speck(i, i * 7, 320)
+        let y = speck(i * 3, i, 99)
+        let pulse = (g.time.to_i64() / 4 + i * 13) % 60
+        c.dot(x, y, mix(0x675888, 0xffedc0, (if pulse > 30 { 60 - pulse } else { pulse }).to_u32() * 8))
+        if pulse == 29 { c.fill(x - 1, y, 3, 1, CREAM); c.fill(x, y - 2, 1, 5, CREAM) }
+    }
+    oval(mut c, 285, 40, 27, 27, 0x68466c)
+    oval(mut c, 285, 40, 23, 23, 0xffcb8e)
+    oval(mut c, 284, 39, 22, 22, 0xffedbf)
+    for i in 0i64..24 {
+        let y = 57 + speck(i, 4, 68)
+        c.fill((speck(i, 0, 370) + g.time.to_i64() / 18) % 370 - 50, y, 12 + speck(i, 6, 40), 2, mix(0x855079, 0xffac88, ((y - 57) * 3).to_u32()))
+    }
+    peaks(mut c, 149, 45, 75, 0x845178, 0x603f70, 0xf9b6a0)
+    peaks(mut c, 150, 31, 6, 0x543563, 0x352654, 0x955775)
+    c.fill(37, 113, 44, 32, 0x2c1f47)
+    tower(mut c, 40, 104, 145)
+    tower(mut c, 58, 85, 145)
+    tower(mut c, 76, 98, 145)
+    for i in 0i64..12 { c.fill(37 + i * 4, 110, 2, 4, 0x2c1f47) }
+    for i in 0i64..5 { c.fill(46 + i * 6, 120, 2, 5, GOLD) }
+    oval(mut c, 46, 147, 72, 17, 0x221b3c)
+    for y in 150i64..208 {
+        c.fill(0, y, 320, 1, mix(0x925270, 0x171533, ((y - 150) * 6).to_u32()))
+        c.fill(263 + speck(y, g.time.to_i64() / 12, 29), y, speck(y, 4, 22), 1, if y % 3 == 0 { 0xffc777 } else { 0xb56a77 })
+    }
+    for i in 0i64..39 {
+        let x = speck(i, 8, 320)
+        let h = std.num.max(0, (x - 160) * (x - 160) / 400 - 18)
+        pine(mut c, x, 196, 10 + h + speck(i, 2, 16), 0x100f28, 0x231a3c)
+    }
+    oval(mut c, 156, 192, 116, 36, 0x100e23)
+    c.fill(0, 191, 320, 17, 0x100e23)
+    for i in 0i64..35 {
+        let t = (g.time.to_i64() + i * 37) % 91
+        let x = 65 + speck(i, 5, 190) + speck(i, t / 12, 5)
+        c.dot(x, 190 - t, mix(0xffcb64, 0x844273, (t * 2).to_u32()))
+    }
+}
+
+pub fn landscape(g: Game, mut c: Canvas) {
+    for y in 0i64..140 {
+        let col = if y < 54 { mix(0x428ac1, 0xffedbd, (y * 5).to_u32()) } else { mix(0x9bc967, 0x31745d, ((y - 54) * 3).to_u32()) }
+        c.fill(0, y, 320, 1, col)
+    }
+    for i in 0i64..7 {
+        let x = (i * 63 + g.time.to_i64() / 16) % 380 - 30
+        let y = 8 + speck(i, 7, 21)
+        oval(mut c, x, y, 24, 3, 0xf7efd9)
+        oval(mut c, x + 6, y - 3, 10, 5, 0xfff7df)
+    }
+    peaks(mut c, 55, 38, 67, 0x829eba, 0x5677a0, 0xfff9db)
+    peaks(mut c, 55, 22, 12, 0x56908d, 0x3e7685, 0xa7c8bd)
+    for x in 0i64..80 { pine(mut c, x * 4, 57, 7 + speck(x, 0, 12), 0x205455, 0x387060) }
+    for i in 0i64..300 {
+        let x = speck(i, i / 5, 320)
+        let y = 59 + speck(i * 3, 7, 82)
+        c.fill(x, y, 2 + speck(i, 3, 7), 1, if i % 2 == 0 { 0x91be64 } else { 0x539658 })
+        if i % 7 == 0 { c.fill(x + 1, y - 2, 2, 2, if i % 3 == 0 { 0xffbc60 } else { 0xffefd1 }) }
+    }
+    for i in 0i64..5 {
+        pine(mut c, i * 6, 70, 62 - i * 9, 0x153e44, 0x256054)
+        pine(mut c, 320 - i * 6, 71, 64 - i * 11, 0x153e44, 0x256054)
+    }
+}
+
+pub fn vault(g: Game, mut c: Canvas) {
+    let ember = g.battle.boss
+    let light: u32 = if ember { 0xff974d } else { 0x5ce9ed }
+    let glow: u32 = if ember { 0x96304b } else { 0x245d8b }
+    for y in 0i64..140 {
+        let v = if y < 64 { y * 2 } else { 118 - (y - 64) }
+        c.fill(0, y, 320, 1, mix(0x100f23, glow, v.to_u32()))
+    }
+    for i in 0i64..7 {
+        let x = i * 54 - 3
+        for j in 0i64..8 {
+            c.fill(x - 9, j * 8, 18, 7, 0x25223e)
+            c.fill(x - 9, j * 8, 3, 7, 0x474065)
+            c.fill(x + 5, j * 8, 4, 7, 0x17142e)
+        }
+        for j in 0i64..19 {
+            let h = 10 + (18 - j) * (18 - j) / 15
+            c.fill(x + 9 + j, 0, 1, h, 0x141229)
+            c.fill(x + 45 - j, 0, 1, h, 0x141229)
+            c.dot(x + 9 + j, h, glow)
+            c.dot(x + 45 - j, h, glow)
+        }
+        c.fill(x - 12, 58, 24, 6, 0x363053)
+        let pulse = (g.time.to_i64() / 3 + i * 13) % 14
+        for j in 0i64..9 {
+            let w = 1 + (if j < 5 { j } else { 9 - j })
+            c.fill(x - w, 33 + j * 2, w * 2, 2, glow)
+            c.fill(x - w, 33 + j * 2, w, 2, light)
+        }
+        c.fill(x - 1, 37, 1, 6 + pulse / 3, CREAM)
+    }
+    for i in 0i64..6 {
+        let y = 65 + i * 7 + i * i
+        c.fill(0, y, 320, 1, 0x171328)
+        for j in 0i64..10 { c.fill(j * (34 + i * 4) - i * 15, y, 1, 7 + i * 2, 0x171328) }
+    }
+    for i in 0i64..80 {
+        let y = (g.time.to_i64() / 3 + i * 23) % 120
+        c.fill(speck(i, i * 7, 320), 128 - y, if i % 4 == 0 { 2 } else { 1 }, 1, if i % 3 == 0 { light } else { glow })
+    }
+}
+
+pub fn canopy(mut c: Canvas, x: i64, y: i64, v: i64) {
+    c.fill(x + 5, y + 10, 6, 6, 0x452b32)
+    c.fill(x + 6, y + 11, 2, 5, 0x885139)
+    oval(mut c, x + 8, y + 8, 8, 6, 0x143c39)
+    oval(mut c, x + 5, y + 7, 5, 5, 0x236049)
+    oval(mut c, x + 10, y + 7, 5, 4, 0x28704c)
+    oval(mut c, x + 8, y + 4, 5, 4, 0x3a9151)
+    c.fill(x + 4, y + 3, 4, 2, 0x83c75c)
+    c.fill(x + 2, y + 7, 3, 1, 0x69b74f)
+    c.fill(x + 10, y + 6, 3, 2, 0x56aa50)
+    if v % 3 == 0 { c.fill(x + 11, y + 9, 2, 2, 0xff8252) }
+}
+
+pub fn cottage(mut c: Canvas, door: i64, x: i64, y: i64, time: i64) {
+    let roof: u32 = if door == 3 { 0xb74937 } else if door == 12 { 0x28737e } else { 0x724576 }
+    let edge = mix(roof, 0x210f29, 153)
+    let lit = mix(roof, 0xffdc8e, 84)
+    c.tint(x + 2, y + 44, 65, 7, 0x193e36, 100)
+    c.fill(x, y + 30, 64, 3, edge)
+    for i in 0i64..7 {
+        let yy = y + i * 4 + 2
+        c.fill(x, yy, 64, 4, edge)
+        for j in 0i64..9 {
+            let xx = x + j * 8 - (i % 2) * 4
+            c.fill(xx, yy, 7, 3, roof)
+            c.fill(xx, yy, 6, 1, lit)
+        }
+    }
+    c.fill(x - 1, y, 66, 2, edge)
+    c.fill(x + 47, y - 6, 8, 15, 0x704044)
+    for j in 0i64..4 { c.fill(x + 48, y - 5 + j * 3, 4, 2, 0xa7614b) }
+    c.fill(x + 45, y - 7, 12, 3, 0x493441)
+    for i in 0i64..3 {
+        let t = (time / 6 + i * 8) % 24
+        c.tint(x + 49 + t / 4, y - 10 - t, 4 + t / 4, 3, CREAM, (155 - 6 * t).to_u32())
+    }
+    for j in 0i64..4 {
+        let xx = x + 24 - j * 3
+        c.fill(xx, y + 16 + j * 3, j * 6 + 1, 3, 0xf6d39b)
+        c.fill(xx - 3, y + 16 + j * 3, 3, 3, edge)
+        c.fill(x + 25 + j * 3, y + 16 + j * 3, 3, 3, edge)
+    }
+    c.fill(x + 22, y + 22, 5, 5, 0x573748)
+    c.fill(x + 23, y + 23, 3, 3, GOLD)
+    for j in 0i64..5 { c.fill(x + std.num.min(j * 16, 62), y + 32, 2, 15, 0x6a3b32) }
+    c.fill(x, y + 32, 64, 2, 0x814436)
+    c.fill(x + 18, y + 47, 13, 2, 0xdfbc8d)
+    c.fill(x + 51, y + 43, 11, 2, 0x70452f)
+    for j in 0i64..5 { c.fill(x + 51 + j * 2, y + 42 - j % 2, 2, 2, if j % 2 == 0 { 0xe84746 } else { GOLD }) }
+    let sign = if door == 3 { "Nap" } else if door == 12 { "Buy" } else { "HQ" }
+    c.fill(x + 29, y + 35, 22, 11, 0x542c32)
+    let _ = c.text(x + 40 - c.text_width(sign) / 2, y + 37, sign, 0xffdd98)
+}
+
+pub fn costume(mut c: Canvas, x: i64, y: i64, kind: u64, tick: u64) {
+    let flutter = (tick / 12 % 2).to_i64()
+    if kind == 0 || kind == 10 {
+        // Firewall Admin: a rogue's mask, a headset and a red scarf.
+        c.fill(x + 3, y + 9, 13, 3, 0x2a2c3c)
+        c.fill(x + 6, y + 10, 2, 1, CREAM)
+        c.fill(x + 14, y + 7, 4, 5, 0x6ab0ff)
+        c.fill(x + 4, y + 16, 16, 3, 0xcc3238)
+        c.fill(x + 18, y + 16 + flutter, 9, 2, 0xcc3238)
+        c.fill(x + 24, y + 17 + flutter, 5, 2, 0xff7a48)
+        c.fill(x + 7, y + 22, 4, 4, 0xf8f0d8)
+    } else if kind == 11 {
+        // WAN: armour, a big shoulder plate and a cape.
+        c.fill(x + 17, y + 17, 6, 11 + flutter, 0x9a2438)
+        c.fill(x + 22, y + 20, 3, 8 + flutter, 0x74182c)
+        c.fill(x + 6, y + 18, 12, 8, 0x9aa4b8)
+        c.fill(x + 6, y + 18, 12, 2, 0xd8e0ec)
+        c.fill(x + 9, y + 21, 5, 3, c.me[1])
+        c.fill(x + 13, y + 15, 9, 6, 0x6a748c)
+        c.fill(x + 13, y + 15, 9, 2, 0xe4ecf4)
+        c.fill(x + 6, y + 25, 12, 2, 0xf2c14e)
+    } else if kind == 12 {
+        // Automation: a wizard's hat with a blinking cursor on it.
+        for j in 0i64..7 {
+            c.fill(x + 13 - j, y - 10 + j * 2, j * 2 + 1, 2, 0x10283c)
+            c.fill(x + 13 - j, y - 10 + j * 2, j + 1, 2, 0x1f5a70)
+        }
+        c.fill(x + 1, y + 4, 23, 2, 0x10283c)
+        c.fill(x + 9, y - 1, 2, 1, 0x7ee89a)
+        c.fill(x + 11, y, 2, 1, 0x7ee89a)
+        c.fill(x + 9, y + 1, 2, 1, 0x7ee89a)
+        if tick / 20 % 2 == 0 { c.fill(x + 14, y + 1, 3, 1, 0x7ee89a) }
+        c.fill(x + 16, y + 17, 5, 11, 0x1f5a70)
+    } else if kind == 13 {
+        // iSupport: a monk's robe, a sash and beads made of cable ends.
+        c.fill(x + 5, y + 18, 13, 10, 0xd8782a)
+        c.fill(x + 5, y + 18, 13, 1, 0xf8b050)
+        for j in 0i64..8 { c.fill(x + 6 + j, y + 18 + j, 4, 2, 0x8a3a1c) }
+        c.fill(x + 5, y + 25, 13, 2, 0x5c2a18)
+        for j in 0i64..5 { c.fill(x + 5 + j * 3, y + 17 + (if j == 0 || j == 4 { 0 } else { 1 }), 2, 2, 0x6ad0ff) }
+    } else if kind == 1 {
+        c.fill(x + 16, y + 8, 6, 15, 0x392052)
+        c.fill(x + 17, y + 7, 3, 14, 0x8b569d)
+        for j in 0i64..8 {
+            c.fill(x + 12 - j, y - 10 + j * 2, j * 2 + 2, 2, 0x261941)
+            c.fill(x + 13 - j, y - 10 + j * 2, j + 1, 2, 0x624092)
+        }
+        c.fill(x + 5, y + 3, 15, 3, 0xcd4974)
+        c.fill(x - 2, y + 6, 29, 2, 0x2d194d)
+        c.fill(x + 8, y + 3, 3, 3, GOLD)
+    } else {
+        c.fill(x + 9, y + 1, 9, 3, 0xfff4bb)
+        c.fill(x + 15, y + 5, 6, 2, 0x377c60)
+        c.fill(x + 17, y + 7, 3, 6, 0x4eac79)
+        c.fill(x + 17, y + 5, 2, 2, GOLD)
+        c.fill(x + 6, y + 17, 12, 3, 0x2a906f)
+        c.fill(x + 16, y + 19, 4, 8, 0x70c99a)
+        c.fill(x + 6, y + 25, 11, 2, 0xffd472)
+    }
+}

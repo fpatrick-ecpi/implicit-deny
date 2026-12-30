@@ -1,0 +1,24 @@
+namespace jrpg
+
+// Optional hardware smoke test. The Mac must have an output device.
+test "Mac playback starts, overlaps, changes themes and stops" {
+    provide { Speaker } {
+        let s = Sound.start()
+        defer s.shutdown()
+        assert s.clips.len() == CUES
+        let state: i32 = 0
+        s.cue(TITLE)
+        s.cue(VICTORY)
+        Speaker.read(s.voices[0], 0x1010, mut state)
+        assert state == 0x1012
+        Speaker.read(s.voices[1], 0x1010, mut state)
+        assert state == 0x1012
+        s.cue(FURY)
+        Speaker.read(s.voices[0], 0x1010, mut state)
+        assert state == 0x1012
+        s.toggle()
+        Speaker.read(s.voices[0], 0x1010, mut state)
+        assert state != 0x1012
+        assert Speaker.error() == 0
+    }
+}

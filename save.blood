@@ -1,0 +1,84 @@
+namespace jrpg
+
+// Save files are one line of numbers, starting with a version.
+
+priv fn flag(b: bool) -> i64 { if b { 1 } else { 0 } }
+
+pub fn pack(g: Game) -> str {
+    let n: Vec<i64> = [2, g.gold, flag(g.arms), flag(g.cloaks), flag(g.met_elder), flag(g.won), g.map.to_i64(), g.x.to_i64(), g.y.to_i64(), g.seed.to_i64()]
+    for i in g.items { n.push(i) }
+    for o in g.opened { n.push(flag(o)) }
+    for o in g.gone { n.push(flag(o)) }
+    for v in [g.hair, g.skin, g.shirt, g.job, g.quiz, g.pete, g.felicity] { n.push(v.to_i64()) }
+    n.push(flag(g.briefed))
+    n.push(g.steve.to_i64())
+    // The name, padded to ten letters with zeros.
+    for i in 0..10 { n.push(if i < g.name.len() { g.name.byte(i).to_i64() } else { 0 }) }
+    n.push(g.party.len().to_i64())
+    for h in g.party {
+        for v in [h.lv, h.xp, h.hp, h.max_hp, h.mp, h.max_mp, h.atk, h.def, h.mag, h.spd] { n.push(v) }
+    }
+    let out = ""
+    for v in n { out.push("$v ") }
+    out
+}
+
+/// Rebuild a game from a save. `.None` if the file is damaged.
+pub fn unpack(text: str) -> Option<Game> {
+    let n: Vec<i64> = []
+    for word in text.trim().split(" ") {
+        let .Some(v) = (try std.num.parse_i64(word)).ok() else { return .None }
+        n.push(v)
+    }
+    let boxes = chests().len()
+    let looks = 13 + boxes + JALLENS
+    let head = looks + 19
+    if n.len() < head + 1 { return .None }
+    if n[0] != 2 { return .None }
+    for i in 0..n.len() { if n[i] < 0 { return .None } }
+    let count = n[head].to_u64()
+    if count < 2 || count > 3 || n.len() != head + 1 + count * 10 || n[6] > 3 { return .None }
+    let g = Game.new(n[9].to_u64())
+    g.seed = std.num.clamp(n[9], 1, 2147483646).to_u64()
+    g.gold = n[1]
+    g.arms = n[2] == 1
+    g.cloaks = n[3] == 1
+    g.met_elder = n[4] == 1
+    g.won = n[5] == 1
+    g.go(n[6].to_u64(), n[7].to_u64(), n[8].to_u64())
+    if solid(g.tile(g.x, g.y)) { return .None }
+    for i in 0..3 { g.items[i] = n[10 + i] }
+    for i in 0..boxes { g.opened[i] = n[13 + i] == 1 }
+    for i in 0..JALLENS { g.gone[i] = n[13 + boxes + i] == 1 }
+    if n[looks] >= HAIRS.to_i64() || n[looks + 1] > 4 || n[looks + 2] > 4 || n[looks + 3] >= JOBS.to_i64() || n[looks + 4] > questions().len().to_i64() { return .None }
+    g.hair = n[looks].to_u64()
+    g.skin = n[looks + 1].to_u64()
+    g.shirt = n[looks + 2].to_u64()
+    g.job = n[looks + 3].to_u64()
+    g.quiz = n[looks + 4].to_u64()
+    g.pete = n[looks + 5].to_u64()
+    g.felicity = n[looks + 6].to_u64()
+    g.briefed = n[looks + 7] == 1
+    g.steve = n[looks + 8].to_u64()
+    let letters: Vec<u8> = []
+    for i in 0..10 {
+        let ch = n[looks + 9 + i]
+        if ch == 0 { continue }
+        if ch < 33 || ch > 126 { return .None }
+        letters.push(ch.to_u8())
+    }
+    if letters.len() == 0 { return .None }
+    let .Some(name) = (try std.text.from_utf8(letters)).ok() else { return .None }
+    g.name = name
+    g.party.clear()
+    for k in 0..count {
+        let at = head + 1 + k * 10
+        g.party.push(Hero { job: if g.party.len() == 0 { g.job } else { 0 },
+            kind: k, lv: n[at], xp: n[at + 1], hp: n[at + 2], max_hp: n[at + 3], mp: n[at + 4]
+            max_mp: n[at + 5], atk: n[at + 6], def: n[at + 7], mag: n[at + 8], spd: n[at + 9]
+        })
+    }
+    g.scene = .World
+    g.has_save = true
+    .Some(g)
+}

@@ -1,0 +1,81 @@
+namespace jrpg.shots
+
+// Developer tool. `mkdir -p shots && blood run --release jrpg.shots.main` saves
+// posed pictures of every screen.
+
+fn pose() -> jrpg.Game {
+    let g = jrpg.Game.new(31)
+    g.begin()
+    g.scene = .World
+    g.fade = 0
+    g.banner = 0
+    g.time = 96
+    g
+}
+
+fn snap(g: jrpg.Game, mut c: jrpg.Canvas, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    jrpg.render(g, mut c)
+    let out = std.bytes.Bytes.new()
+    out.push_str("P6 320 208 255\n")
+    for p in c.px { out.push_byte((p / 65536).to_u8()); out.push_byte((p / 256 % 256).to_u8()); out.push_byte((p % 256).to_u8()) }
+    std.sys.Fs.write("shots/$name.ppm", std.bytes.Bytes.into_vec(move out))?
+}
+
+fn at(mut g: jrpg.Game, map: u64, x: u64, y: u64) { g.go(map, x, y); g.fade = 0; g.banner = 0; g.scene = .World }
+
+fn fight(mut g: jrpg.Game, kinds: Vec<u64>, boss: bool) {
+    let foes: Vec<jrpg.Foe> = []
+    for k in kinds { foes.push(jrpg.make_foe(k)) }
+    g.start_battle(foes, boss)
+    for frame in 0..70 { g.tick(.None) }
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
+    let c = jrpg.Canvas.new()
+    let g = jrpg.Game.new(31)
+    g.time = 96
+    snap(g, mut c, "a-title")?
+    g.scene = .Create
+    g.cursor = 4
+    snap(g, mut c, "b-create")?
+    for job in 1..jrpg.JOBS {
+        g.job = job
+        snap(g, mut c, "b-create$job")?
+    }
+    let w = pose()
+    at(mut w, jrpg.TOWN, 11, 13)
+    snap(w, mut c, "c-town")?
+    at(mut w, jrpg.FIELD, 20, 11)
+    snap(w, mut c, "d-steve")?
+    at(mut w, jrpg.FIELD, 10, 9)
+    snap(w, mut c, "e-jallen-map")?
+    at(mut w, jrpg.CAVE, 6, 8)
+    snap(w, mut c, "f-datacenter")?
+    at(mut w, jrpg.HQ, 9, 4)
+    snap(w, mut c, "g-hq")?
+    w.scene = .Quiz
+    snap(w, mut c, "h-quiz")?
+    w.party.push(jrpg.make_hero(2))
+    w.scene = .Menu
+    snap(w, mut c, "i-menu")?
+    w.map = jrpg.FIELD
+    fight(mut w, [0, 1, 2], false)
+    snap(w, mut c, "j-field-fight")?
+    w.map = jrpg.CAVE
+    fight(mut w, [3, 4, 5], false)
+    w.battle.note = "FELICITY: I THREW SNACKS AT YOU! Team heals 10 HP. Ow."
+    snap(w, mut c, "k-cave-fight")?
+    for job in 0..jrpg.JOBS {
+        w.party[0] = jrpg.make_player(job)
+        fight(mut w, [6], false)
+        snap(w, mut c, "role$job")?
+    }
+    fight(mut w, [6, 0], false)
+    snap(w, mut c, "l-jallen-fight")?
+    w.map = jrpg.HQ
+    fight(mut w, [7], true)
+    snap(w, mut c, "m-boss")?
+    w.scene = .Ending
+    w.time = 100
+    snap(w, mut c, "n-ending")?
+}

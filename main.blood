@@ -1,0 +1,184 @@
+namespace jrpg
+
+// The window: shows each frame, turns keys into buttons, and keeps the save file.
+
+const ZOOM: u64 = 3
+const ASCII: str = "!\"#$$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+const TICK_NS: u64 = 16666667
+
+/// Saves live in the player's Application Support folder, so they are found
+/// however the game is started.
+priv fn save_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let .Some(home) = std.sys.Env.var("HOME") else { return "implicit-deny.save" }
+    let dir = std.path.join(home, "Library/Application Support/Implicit Deny")
+    try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => return "implicit-deny.save" }
+    std.path.join(dir, "implicit-deny.save")
+}
+
+@derive(Copy, Eq)
+pub enum Msg { Quit }
+
+@derive(Copy)
+struct Screen { image: ui.ImageId }
+
+priv fn draw(s: Screen, mut v: ui.View<Msg>) {
+    v.col("screen", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.image("frame", ui.Size { w: 960.0, h: 624.0 }, s.image)
+    }
+}
+
+priv fn on(mut _s: Screen, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Quit => cmds.quit() }
+    cmds
+}
+
+/// Blow the picture up with hard pixel edges, as RGBA bytes.
+pub fn enlarge(c: Canvas, mut out: Vec<u8>) {
+    let wide = W * ZOOM
+    for y in 0..H {
+        let row = y * ZOOM * wide * 4
+        for x in 0..W {
+            let p = c.px[y * W + x]
+            for k in 0..ZOOM {
+                let at = row + (x * ZOOM + k) * 4
+                out[at] = (p / 65536).to_u8()
+                out[at + 1] = (p / 256 % 256).to_u8()
+                out[at + 2] = (p % 256).to_u8()
+                out[at + 3] = 255
+            }
+        }
+        for copy in 1..ZOOM {
+            for i in 0..(wide * 4) { out[row + copy * wide * 4 + i] = out[row + i] }
+        }
+    }
+}
+
+/// Which button a key means: arrows or WASD, Enter/Space/Z, Esc/X.
+pub fn button_of(key: i32) -> Option<Button> {
+    match key {
+        63232 | 119 => .Some(.Up)
+        63233 | 115 => .Some(.Down)
+        63234 | 97 => .Some(.Left)
+        63235 | 100 => .Some(.Right)
+        13 | 32 | 122 => .Some(.Ok)
+        27 | 120 | 127 => .Some(.Back)
+        _ => .None
+    }
+}
+
+priv fn is_direction(b: Button) -> bool { b != .Ok && b != .Back }
+
+/// Write or read the save file if the game asked for it.
+pub fn Game.sync_file(mut g: Game, path: str) needs { std.sys.Fs } {
+    if g.want_save {
+        g.want_save = false
+        g.has_save = true
+        try { std.sys.write_text(path, pack(g))? } catch { std.sys.IoError { .. } => { g.has_save = false; g.note = "Could not write the save file." } }
+    }
+    if g.want_load {
+        g.want_load = false
+        let text = std.sys.Fs.read_text(path) ?? ""
+        if unpack(text) is .Some(loaded) { g = loaded } else { g.has_save = false; g.cursor = 0 }
+    }
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost, Speaker } { play() } }
+
+priv fn play() -> u8 needs { Speaker, ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let sh = ui.Window.open(960.0, 624.0, "Implicit Deny", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let path = save_path()
+    let sound = Sound.start()
+    defer sound.shutdown()
+    let mute_down = false
+    let notice: u64 = 0
+    let last = std.sys.Clock.now()
+    let g = Game.new(last)
+    g.has_save = unpack(std.sys.Fs.read_text(path) ?? "").is_some()
+    if g.has_save { g.cursor = 1 }
+    let c = Canvas.new()
+    let pixels = Vec.filled<u8>(W * H * ZOOM * ZOOM * 4, 0)
+    render(g, mut c)
+    enlarge(c, mut pixels)
+    let s = Screen { image: sh.upload_image(pixels.view_of(), W * ZOOM, H * ZOOM) }
+    let scene = ui.Scene.open<Msg>(64, 960.0, 624.0)
+    let text = ui.OutlineText {}
+    let blank = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, blank)
+    let held: Vec<Button> = []
+    // A quick tap can start and end between two ticks; remember it until it is walked.
+    let tap: Option<Button> = .None
+    let owed: u64 = 0
+    let open = true
+    while open {
+        for i in 0..32 { events[i] = blank }
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 32)
+            sh.poll_inputs_with(8, mut into, mut scene, mut s, text, draw, on)
+        }
+        for i in 0..32 {
+            let e = events[i]
+            if e.kind == ui.engine.EV_BLUR { held.clear(); mute_down = false }
+            let code = if e.kind == ui.engine.EV_TEXT { e.b } else { e.a }
+            if e.kind != ui.engine.EV_KEY && e.kind != ui.engine.EV_TEXT && e.kind != ui.engine.EV_KEY_UP { continue }
+            // While the name is being typed, letters are letters.
+            if g.scene == .Create && g.cursor == 0 && code > 31 && code < 127 {
+                if e.kind == ui.engine.EV_TEXT && code > 32 { g.type_letter(ASCII[(code - 33).to_u64()..(code - 32).to_u64()]); sound.cue(NAV) }
+                continue
+            }
+            if code == 109 || code == 77 {
+                if e.kind == ui.engine.EV_KEY_UP { mute_down = false }
+                else if !mute_down { mute_down = true; sound.toggle(); notice = 96 }
+                continue
+            }
+            let .Some(b) = button_of(code) else { continue }
+            let was_down = held.contains(b)
+            if was_down { held.retain({ k => k != b }) }
+            if e.kind == ui.engine.EV_KEY_UP { continue }
+            held.push(b)
+            // Holding a key repeats in menus, but only a fresh press counts for Enter and Esc.
+            if !was_down || is_direction(b) {
+                let before = g.scene
+                let gold = g.gold
+                let party = g.party.len()
+                let (tx, ty) = neighbour(g.x, g.y, g.face)
+                let chest: Option<u64> = if b == .Ok && before == .World { g.chest_at(tx, ty) } else { .None }
+                let fresh = if chest is .Some(i) { !g.opened[i] } else { false }
+                g.press(b)
+                if g.party.len() > party || gold != g.gold || (fresh && g.scene == .Talk) || g.want_save { sound.cue(LOOT) }
+                else if b == .Back { sound.cue(CANCEL) }
+                else if b == .Ok { sound.cue(OK) }
+                else if before is .Menu | .Shop | .Battle | .Create | .Quiz || (before == .Title && g.has_save) { sound.cue(NAV) }
+            }
+            if !was_down && is_direction(b) && g.scene == .World { tap = .Some(b) }
+        }
+        let now = std.sys.Clock.now()
+        owed += std.num.min(now - last, 100000000)
+        last = now
+        if owed < TICK_NS { continue }
+        while owed >= TICK_NS {
+            owed -= TICK_NS
+            let dir = tap
+            for b in held { if is_direction(b) { dir = .Some(b) } }
+            let resting = g.stride == 0
+            g.tick(dir)
+            sound.update(g)
+            if notice > 0 { notice -= 1 }
+            if g.scene != .World || (resting && g.stride > 0) || (resting && g.fade <= 14) { tap = .None }
+        }
+        g.sync_file(path)
+        render(g, mut c)
+        if notice > 0 || (g.scene == .Title && sound.clips.len() != CUES) {
+            let label = if sound.clips.len() != CUES { "Audio unavailable" } else if sound.muted { "Muted" } else { "Sound on" }
+            c.window(214, 6, 100, 19)
+            c.text_right(306, 12, label, GOLD)
+        }
+        enlarge(c, mut pixels)
+        s.image = sh.replace_image(s.image, pixels.view_of(), W * ZOOM, H * ZOOM)
+        scene.invalidate()
+        let kind = scene.step_with(s, mut sh, text, draw)
+        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }
+    }
+    0
+}

@@ -1,0 +1,153 @@
+namespace jrpg.bot
+
+// A player made of rules. It only looks at the game and presses buttons, so if
+// it can reach the ending, a person can too. Used by the tests.
+
+pub struct Tally { ticks: u64 = 0, battles: u64 = 0, defeats: u64 = 0, king_level: i64 = 0, king_rounds: u64 = 0, king_tries: u64 = 0
+    /// A lazy player only attacks, and heals when somebody is about to drop.
+    lazy: bool = false }
+
+/// First step of the shortest path to stand on, or (`beside`) next to, a tile.
+pub fn route(g: jrpg.Game, tx: u64, ty: u64, beside: bool) -> Option<jrpg.Button> {
+    let wide = g.rows[0].len()
+    let tall = g.rows.len()
+    let dirs: [jrpg.Button; 4] = [.Up, .Down, .Left, .Right]
+    // Search outward from the target; the first neighbour of the hero reached wins.
+    let far: Vec<u64> = Vec.filled<u64>(wide * tall, 9999)
+    let queue: Vec<u64> = [ty * wide + tx]
+    far[ty * wide + tx] = 0
+    let at: u64 = 0
+    while at < queue.len() {
+        let here = queue[at]
+        at += 1
+        for d in dirs {
+            let (x, y) = jrpg.neighbour(here % wide, here / wide, d)
+            if x >= wide || y >= tall { continue }
+            let i = y * wide + x
+            if far[i] != 9999 || g.blocked(x, y) { continue }
+            far[i] = far[here] + 1
+            queue.push(i)
+        }
+    }
+    let mine = far[g.y * wide + g.x]
+    if mine == 9999 || mine == 0 || (beside && mine == 1) { return .None }
+    for d in dirs {
+        let (x, y) = jrpg.neighbour(g.x, g.y, d)
+        if x < wide && y < tall && far[y * wide + x] + 1 == mine { return .Some(d) }
+    }
+    .None
+}
+
+@derive(Copy)
+struct Goal { map: u64, x: u64, y: u64, touch: bool }
+
+priv fn goal(g: jrpg.Game) -> Goal {
+    let hp: i64 = 0
+    let full: i64 = 0
+    for h in g.party { hp += h.hp; full += h.max_hp }
+    if g.map == jrpg.HQ { return Goal { map: jrpg.HQ, x: 9, y: 2, touch: true } }
+    let disk = if g.map == jrpg.CAVE { Goal { map: jrpg.CAVE, x: 9, y: 8, touch: true } } else { Goal { map: jrpg.TOWN, x: 13, y: 7, touch: true } }
+    if hp * 100 < full * 50 { return disk }
+    if !g.met_elder { return Goal { map: jrpg.TOWN, x: 20, y: 7, touch: true } }
+    if g.quiz < 3 && g.map == jrpg.TOWN { return Goal { map: jrpg.TOWN, x: 8, y: 13, touch: true } }
+    if !g.arms && g.gold >= 90 || !g.cloaks && g.gold >= 90 { return Goal { map: jrpg.TOWN, x: 12, y: 4, touch: true } }
+    if g.party.len() < 3 { return Goal { map: jrpg.FIELD, x: 26, y: 20, touch: true } }
+    for n in jrpg.npcs() {
+        if n.id >= 10 && n.id < 16 && !g.gone[n.id - 10] { return Goal { map: n.map, x: n.x, y: n.y, touch: true } }
+    }
+    if !g.briefed { return Goal { map: jrpg.TOWN, x: 20, y: 7, touch: true } }
+    Goal { map: jrpg.TOWN, x: 19, y: 4, touch: true }
+}
+
+/// What to do this tick: a button to press, a direction to hold, or nothing.
+pub fn think(g: jrpg.Game, lazy: bool) -> (Option<jrpg.Button>, Option<jrpg.Button>) {
+    match g.scene {
+        .Title | .Talk | .Create => (.Some(.Ok), .None)
+        .Battle => (fight(g, lazy), .None)
+        .Quiz => (choose(g.cursor, jrpg.questions()[g.quiz].right), .None)
+        .Shop => {
+            let want: u64 = if !g.arms { 3 } else { 4 }
+            let done = (g.arms && g.cloaks) || g.gold < 90
+            (.Some(if done { .Back } else if g.cursor != want { .Down } else { .Ok }), .None)
+        }
+        .World => {
+            if g.stride > 0 || g.fade > 14 { return (.None, .None) }
+            let to = goal(g)
+            let (x, y): (u64, u64) = if to.map == g.map { (to.x, to.y) } else if g.map == jrpg.TOWN { (11, 16) } else if g.map == jrpg.CAVE { (13, 18) } else if g.map == jrpg.HQ { (9, 13) } else if to.map == jrpg.TOWN { (7, 1) } else { (24, 2) }
+            let touch = to.map == g.map && to.touch
+            if route(g, x, y, touch) is .Some(d) { return (.None, .Some(d)) }
+            if !touch { return (.None, .None) }
+            let dirs: [jrpg.Button; 4] = [.Up, .Down, .Left, .Right]
+            for d in dirs {
+                let (nx, ny) = jrpg.neighbour(g.x, g.y, d)
+                if nx == x && ny == y { return if g.face == d { (.Some(.Ok), .None) } else { (.None, .Some(d)) } }
+            }
+            (.None, .None)
+        }
+        _ => (.None, .None)
+    }
+}
+
+/// Step a menu towards `want`, then choose it.
+priv fn choose(at: u64, want: u64) -> Option<jrpg.Button> { if at == want { .Some(.Ok) } else { .Some(.Down) } }
+
+priv fn spot(list: Vec<u64>, id: u64) -> Option<u64> {
+    for i in 0..list.len() { if list[i] == id { return .Some(i) } }
+    .None
+}
+
+priv fn fight(g: jrpg.Game, lazy: bool) -> Option<jrpg.Button> {
+    let b = g.battle.phase
+    if b is .Won | .Lost { return .Some(.Ok) }
+    if !(b is .Command | .Skills | .Items | .PickFoe | .PickAlly) { return .None }
+    let h = g.party[g.battle.turn]
+    // Who needs help most?
+    let worst: u64 = 0
+    let fallen: Option<u64> = .None
+    for i in 0..g.party.len() {
+        if g.party[i].hp <= 0 { fallen = .Some(i); continue }
+        if g.party[worst].hp <= 0 || g.party[i].hp * g.party[worst].max_hp < g.party[worst].hp * g.party[i].max_hp { worst = i }
+    }
+    let hurt = g.party[worst].hp * 100 / g.party[worst].max_hp
+    let known = g.battle_skills()
+    let item: Option<u64> = .None
+    let magic: Option<u64> = .None
+    let ally = worst
+    if fallen is .Some(who) && g.items[jrpg.ASH] > 0 && h.kind != 1 { item = .Some(jrpg.ASH); ally = who }
+    else if h.kind == 2 && hurt < 55 && h.mp >= 4 { magic = .Some(if g.battle.boss && h.lv >= 5 && h.mp >= 10 { 8 } else { 6 }) }
+    else if hurt < 30 && g.items[jrpg.POTION] > 0 { item = .Some(jrpg.POTION) }
+    else if lazy {}
+    else if g.battle.boss && h.kind != 0 && h.mp < 6 && g.items[jrpg.ETHER] > 0 { item = .Some(jrpg.ETHER); ally = g.battle.turn }
+    else if h.kind == 1 && h.mp >= 12 && h.lv >= 6 && g.battle.boss { magic = .Some(5) }
+    else if h.kind == 1 && h.mp >= 4 && (h.mp * 2 > h.max_mp || g.battle.boss) { magic = .Some(if g.battle.foes[0].weak == .Ice { 3 } else { 2 }) }
+    else if h.kind == 2 && h.lv >= 3 && h.mp >= 14 && g.battle.boss { magic = .Some(7) }
+    else if h.kind == 0 && (g.battle.boss || h.job == jrpg.AUTOMATION) {
+        for id in known { if jrpg.skill(id).aim == .OneFoe && jrpg.skill(id).cost <= h.mp { magic = .Some(id) } }
+    }
+    match b {
+        .Command => choose(g.battle.cursor, if magic.is_some() { 1 } else if item.is_some() { 2 } else { 0 })
+        .Skills => {
+            let .Some(id) = magic else { return .Some(.Back) }
+            let .Some(i) = spot(known, id) else { return .Some(.Back) }
+            choose(g.battle.list, i)
+        }
+        .Items => if item is .Some(id) { choose(g.battle.list, id) } else { .Some(.Back) }
+        .PickAlly => choose(g.battle.list, ally)
+        _ => .Some(.Ok)
+    }
+}
+
+/// Advance one tick, letting the bot act on every sixth so frames resemble real play.
+pub fn drive(mut g: jrpg.Game, mut t: Tally) {
+    let before = g.scene
+    let phase = g.battle.phase
+    let (press, hold) = think(g, t.lazy)
+    if press is .Some(b) && t.ticks % 6 == 0 { g.press(b) }
+    if before != .Battle && g.scene == .Battle && g.battle.boss { t.king_level = g.party[0].lv; t.king_tries += 1 }
+    if g.battle.boss { t.king_rounds = g.battle.round }
+    let calm = g.scene
+    g.tick(hold)
+    if calm != .Battle && g.scene == .Battle { t.battles += 1 }
+    if phase != .Lost && g.battle.phase == .Lost { t.defeats += 1 }
+    t.ticks += 1
+}

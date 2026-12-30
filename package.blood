@@ -1,0 +1,10 @@
+Package {
+    name: "jrpg"
+    version: "0.1.0"
+    entry: "jrpg.main"
+    ffi: Ffi {
+        symbols: ["alcOpenDevice", "alcCreateContext", "alcMakeContextCurrent", "alcDestroyContext", "alcCloseDevice", "alGenSources", "alGenBuffers", "alBufferData", "alSourcei", "alSourcef", "alSourcePlay", "alSourceStop", "alGetError", "alGetSourcei"]
+        macos: Link { frameworks: ["OpenAL"] }
+    }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.tokens", source: .Blood }, Dep { name: "audio", source: .Blood }]
+}

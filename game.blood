@@ -1,0 +1,735 @@
+namespace jrpg
+
+// The game rules. Nothing here draws, reads the clock or touches a file, so a
+// test can play the whole game by pressing buttons.
+
+@derive(Copy, Eq)
+pub enum Button { Up, Down, Left, Right, Ok, Back }
+
+@derive(Copy, Eq)
+pub enum Scene { Title, Create, Quiz, World, Talk, Menu, Shop, Battle, Ending }
+
+pub struct Line { who: str, text: str }
+
+@derive(Copy, Eq)
+pub enum After { Nothing, FightKing, Finish, OpenShop, OpenQuiz, FightJallen, EnterHq }
+
+@derive(Copy, Eq)
+pub enum Phase { Intro, Command, Skills, Items, PickFoe, PickAlly, Acting, Won, Lost, Fled }
+
+@derive(Copy, Eq)
+pub enum Act { Attack, Cast { id: u64 }, Use { id: u64 }, Run, Wave, Permit }
+
+@derive(Copy)
+pub struct Order { hero: bool, who: u64, act: Act, target: u64, spd: i64 }
+
+/// A number floating up from someone who was hit or healed.
+@derive(Copy)
+pub struct Pop { hero: bool, who: u64, value: i64, heal: bool, age: u64 = 0 }
+
+/// A spell or weapon effect playing over a target.
+@derive(Copy)
+pub struct Fx { hero: bool, who: u64, element: Element, slash: bool, heal: bool, age: u64 = 0 }
+
+pub struct Battle {
+    foes: Vec<Foe>
+    phase: Phase
+    boss: bool
+    turn: u64
+    cursor: u64
+    list: u64
+    pending: Act
+    orders: Vec<Order>
+    next: u64
+    wait: u64
+    actor: Option<Order>
+    note: str
+    spoils: Vec<str>
+    pops: Vec<Pop>
+    fx: Vec<Fx>
+    enraged: bool
+    round: u64
+    /// Which Jallen this is, or 99 for an ordinary fight.
+    rule: u64
+}
+
+pub fn Battle.empty() -> Battle {
+    Battle {
+        foes: [], phase: .Intro, boss: false, turn: 0, cursor: 0, list: 0, pending: .Attack
+        orders: [], next: 0, wait: 0, actor: .None, note: "", spoils: [], pops: [], fx: []
+        enraged: false, round: 0, rule: 99
+    }
+}
+
+pub struct Game {
+    scene: Scene
+    party: Vec<Hero>
+    items: Vec<i64>
+    gold: i64
+    arms: bool
+    cloaks: bool
+    met_elder: bool
+    won: bool
+    opened: Vec<bool>
+    map: u64
+    rows: Vec<str>
+    x: u64
+    y: u64
+    /// Where the hero is stepping from, and how far along (0 when standing still).
+    from_x: u64
+    from_y: u64
+    stride: u64
+    face: Button
+    calm: u64
+    lines: Vec<Line>
+    line: u64
+    typed: u64
+    after: After
+    cursor: u64
+    sub: u64
+    depth: u64
+    note: str
+    fade: u64
+    banner: u64
+    battle: Battle
+    seed: u64
+    time: u64
+    has_save: bool
+    /// Who the player made at the start.
+    name: str
+    hair: u64
+    skin: u64
+    shirt: u64
+    job: u64
+    gone: Vec<bool>
+    target: u64
+    briefed: bool
+    quiz: u64
+    pete: u64
+    felicity: u64
+    steve: u64
+    want_save: bool
+    want_load: bool
+}
+
+pub const STRIDE: u64 = 11
+
+pub fn Game.new(seed: u64) -> Game {
+    Game {
+        scene: .Title, party: [make_hero(0), make_hero(1)], items: [5, 3, 2], gold: 60
+        arms: false, cloaks: false, met_elder: false, won: false
+        opened: Vec.filled<bool>(chests().len(), false)
+        map: TOWN, rows: map_rows(TOWN), x: 11, y: 12, from_x: 11, from_y: 12, stride: 0
+        face: .Down, calm: 6, lines: [], line: 0, typed: 0, after: .Nothing
+        cursor: 0, sub: 0, depth: 0, note: "", fade: 0, banner: 0, battle: Battle.empty()
+        seed: seed % 2147483646 + 1, time: 0, name: "Jesse", hair: BALD, skin: 1, shirt: 0, job: 0
+        gone: Vec.filled<bool>(JALLENS, false), target: 0, briefed: false, quiz: 0, pete: 0, felicity: 0, steve: 0
+        has_save: false, want_save: false, want_load: false
+    }
+}
+
+/// A number from 0 up to, not including, `n`.
+pub fn Game.roll(mut g: Game, n: u64) -> u64 {
+    g.seed = g.seed * 48271 % 2147483647
+    (g.seed / 7) % n
+}
+
+/// Long speeches are split into pages that fit the talk window.
+fn pages(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while text.len() - from > 125 {
+        let cut: u64 = 0
+        let gap: u64 = 0
+        for i in from + 30..from + 125 {
+            if text.byte(i) != ' ' { continue }
+            gap = i
+            if text.byte(i - 1) == '.' || text.byte(i - 1) == '!' || text.byte(i - 1) == '?' { cut = i }
+        }
+        if cut == 0 { cut = gap }
+        if cut == 0 { cut = from + 125 }
+        out.push(text[from..cut].clone())
+        from = cut + 1
+    }
+    out.push(text[from..text.len()].clone())
+    out
+}
+
+fn Game.say(mut g: Game, who: str, text: str) {
+    for page in pages(text.replace("{me}", g.name)) {
+        g.lines.push(Line { who: who.replace("{me}", g.name), text: page.clone() })
+    }
+    g.scene = .Talk
+}
+
+pub fn Game.who(g: Game, kind: u64) -> str { if kind == 0 { g.name.clone() } else { hero_name(kind) } }
+
+pub fn Game.jallens_left(g: Game) -> u64 {
+    let n: u64 = 0
+    for gone in g.gone { if !gone { n += 1 } }
+    n
+}
+
+priv fn Game.clear_talk(mut g: Game) {
+    g.lines.clear()
+    g.line = 0
+    g.typed = 0
+    g.after = .Nothing
+}
+
+pub fn Game.tile(g: Game, x: u64, y: u64) -> u8 {
+    if y >= g.rows.len() { return '#' }
+    if x >= g.rows[y].len() { return '#' }
+    g.rows[y].byte(x)
+}
+
+pub fn Game.npc_shown(g: Game, n: Npc) -> bool {
+    if n.map != g.map { return false }
+    if n.id == 4 { return g.party.len() < 3 }
+    if n.id == 6 { return !g.won }
+    if n.id >= 10 && n.id < 16 { return !g.gone[n.id - 10] }
+    true
+}
+
+pub fn Game.npc_at(g: Game, x: u64, y: u64) -> Option<u64> {
+    for n in npcs() {
+        if n.x == x && n.y == y && g.npc_shown(n) { return .Some(n.id) }
+    }
+    .None
+}
+
+pub fn Game.chest_at(g: Game, x: u64, y: u64) -> Option<u64> {
+    let all = chests()
+    for i in 0..all.len() {
+        if all[i].map == g.map && all[i].x == x && all[i].y == y { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Game.blocked(g: Game, x: u64, y: u64) -> bool {
+    solid(g.tile(x, y)) || g.npc_at(x, y).is_some() || g.chest_at(x, y).is_some()
+}
+
+pub fn neighbour(x: u64, y: u64, b: Button) -> (u64, u64) {
+    match b {
+        .Up => (x, if y > 0 { y - 1 } else { 0 })
+        .Down => (x, y + 1)
+        .Left => (if x > 0 { x - 1 } else { 0 }, y)
+        .Right => (x + 1, y)
+        _ => (x, y)
+    }
+}
+
+/// One sixtieth of a second. `held` is the direction being held down.
+pub fn Game.tick(mut g: Game, held: Option<Button>) {
+    g.time += 1
+    if g.fade > 0 { g.fade -= 1 }
+    if g.banner > 0 { g.banner -= 1 }
+    match g.scene {
+        .World => g.walk(held)
+        .Talk => g.typed += 1
+        .Battle => g.battle_tick()
+        _ => {}
+    }
+}
+
+priv fn Game.walk(mut g: Game, held: Option<Button>) {
+    if g.stride > 0 {
+        g.stride -= 1
+        if g.stride == 0 {
+            g.from_x = g.x
+            g.from_y = g.y
+            g.arrive()
+        }
+        return
+    }
+    if g.fade > 14 { return }
+    let .Some(b) = held else { return }
+    if b == .Ok || b == .Back { return }
+    g.face = b
+    let (nx, ny) = neighbour(g.x, g.y, b)
+    if g.map == FIELD && g.tile(nx, ny) == 'O' && !g.met_elder {
+        g.clear_talk()
+        g.say("Engineering", "Halt! The data center is closed for a design review. It started in March.")
+        g.say("{me}", "Eddie Chaplin can sign me in. I'd better go and see him.")
+        g.stride = 0
+        return
+    }
+    if g.blocked(nx, ny) { return }
+    g.from_x = g.x
+    g.from_y = g.y
+    g.x = nx
+    g.y = ny
+    g.stride = STRIDE
+}
+
+pub fn Game.go(mut g: Game, map: u64, x: u64, y: u64) {
+    g.map = map
+    g.rows = map_rows(map)
+    g.x = x
+    g.y = y
+    g.from_x = x
+    g.from_y = y
+    g.stride = 0
+    g.fade = 30
+    g.banner = 150
+    g.calm = 6
+}
+
+priv fn Game.arrive(mut g: Game) {
+    let t = g.tile(g.x, g.y)
+    if g.map == TOWN && g.y == 16 { g.go(FIELD, 7, 2); g.face = .Down; return }
+    if g.map == FIELD && g.y == 1 { g.go(TOWN, 11, 15); g.face = .Up; return }
+    if g.map == FIELD && t == 'O' { g.go(CAVE, 13, 17); g.face = .Up; return }
+    if g.map == HQ && t == 'E' { g.go(TOWN, 19, 5); g.face = .Down; return }
+    if g.map == CAVE && t == 'O' { g.go(FIELD, 24, 3); g.face = .Down; return }
+    if g.calm > 0 { g.calm -= 1; return }
+    let wild = t == ',' || (g.map == CAVE && t == 'c' && g.y > 5)
+    let odds: u64 = if g.map == CAVE { 20 } else { 13 }
+    if wild && g.roll(odds) == 0 { g.random_battle() }
+}
+
+priv fn Game.random_battle(mut g: Game) {
+    let count = 1 + g.roll(if g.party.len() > 2 { 3 } else { 2 })
+    let foes: Vec<Foe> = []
+    for i in 0..count {
+        let base: u64 = if g.map == CAVE { BONE } else { SLIME }
+        foes.push(make_foe(base + g.roll(3)))
+    }
+    g.start_battle(move foes, false)
+}
+
+pub fn Game.press(mut g: Game, b: Button) {
+    match g.scene {
+        .Title => g.title_press(b)
+        .Create => g.create_press(b)
+        .Quiz => g.quiz_press(b)
+        .World => {
+            if g.stride > 0 || g.fade > 14 { return }
+            if b == .Ok { g.interact() }
+            if b == .Back { g.scene = .Menu; g.cursor = 0; g.depth = 0; g.note = "" }
+        }
+        .Talk => if b == .Ok || b == .Back { g.talk_press() }
+        .Menu => g.menu_press(b)
+        .Shop => g.shop_press(b)
+        .Battle => g.battle_press(b)
+        .Ending => if b == .Ok && g.time > 60 {
+            let keep = g.has_save
+            let seed = g.seed
+            g = Game.new(seed)
+            g.has_save = keep
+        }
+    }
+}
+
+/// Move a menu cursor up or down a list of `n`, wrapping at the ends.
+pub fn move_cursor(at: u64, b: Button, n: u64) -> u64 {
+    if n == 0 { return 0 }
+    match b {
+        .Up => if at == 0 { n - 1 } else { at - 1 }
+        .Down => if at + 1 >= n { 0 } else { at + 1 }
+        _ => at
+    }
+}
+
+priv fn Game.title_press(mut g: Game, b: Button) {
+    if g.has_save { g.cursor = move_cursor(g.cursor, b, 2) }
+    if b != .Ok { return }
+    if g.cursor == 1 { g.want_load = true; return }
+    g.scene = .Create
+    g.cursor = 0
+}
+
+/// Type a letter into the hero's name.
+pub fn Game.type_letter(mut g: Game, letter: str) {
+    if g.scene == .Create && g.cursor == 0 && g.name.len() < 8 { g.name.push(letter) }
+}
+
+priv fn spin(at: u64, b: Button, n: u64) -> u64 {
+    match b { .Left => if at == 0 { n - 1 } else { at - 1 }, .Right => (at + 1) % n, _ => at }
+}
+
+// Rows: name, hair, skin, shirt, specialty, start.
+priv fn Game.create_press(mut g: Game, b: Button) {
+    if b == .Back {
+        if g.cursor == 0 && g.name.len() > 0 { g.name = g.name[0..g.name.len() - 1].clone() } else { g.scene = .Title; g.cursor = 0 }
+        return
+    }
+    let row = g.cursor
+    g.cursor = move_cursor(row, b, 6)
+    match row {
+        1 => g.hair = spin(g.hair, b, HAIRS)
+        2 => g.skin = spin(g.skin, b, 5)
+        3 => g.shirt = spin(g.shirt, b, 5)
+        4 => g.job = spin(g.job, b, JOBS)
+        _ => {}
+    }
+    if b != .Ok { return }
+    if row < 5 { g.cursor = row + 1; return }
+    if g.name.len() == 0 { g.name = "Jesse" }
+    g.party[0] = make_player(g.job)
+    g.begin()
+}
+
+priv fn Game.quiz_press(mut g: Game, b: Button) {
+    g.cursor = move_cursor(g.cursor, b, 3)
+    if b == .Back { g.scene = .World; g.cursor = 0; return }
+    if b != .Ok { return }
+    let all = questions()
+    let right = all[g.quiz].right == g.cursor
+    let quip = all[g.quiz].quip.clone()
+    g.cursor = 0
+    g.clear_talk()
+    if !right {
+        g.say("PPS Kiosk", "DENIED. Please resubmit DD Form 9000 in 30 to 90 business days. (Or just try again.)")
+        return
+    }
+    g.quiz += 1
+    g.gold += 25
+    g.say("PPS Kiosk", quip)
+    if g.quiz == all.len() {
+        g.items[ETHER] += 3
+        g.say("PPS Kiosk", "All questions complete. You get 25 dollars, 3 Energy Drinks and a certificate nobody will ever ask to see.")
+    } else {
+        g.say("PPS Kiosk", "25 dollars has been added to your budget. Spend it before the fiscal year ends.")
+    }
+}
+
+pub fn Game.begin(mut g: Game) {
+    g.cursor = 0
+    g.fade = 30
+    g.banner = 150
+    g.clear_talk()
+    g.say("", "Fort Uptime. Home of the network that holds the whole Defense Health Agency together. Nobody has ever said thank you.")
+    g.say("", "But something has crept into the firewalls. Small. Evil. Extremely permissive. The old engineers call them... JALLENS.")
+    g.say("", "A Jallen is a PERMIT ANY rule that learned to walk. Wherever one nests, it holds the door open for every evil creature on the internet.")
+    g.say("Sudo", "{me}! The vending machine is talking to the MRI. The MRI is talking to Belarus. It's Jallens. It's ALWAYS Jallens.")
+    g.say("{me}", job_intro(g.job))
+    g.say("{me}", "And I hate Jallens.")
+    g.say("Sudo", "Eddie Chaplin wants you. Up the path, on the right. Wise one, white hair, sighs a lot.")
+}
+
+priv fn Game.talk_press(mut g: Game) {
+    if g.line < g.lines.len() && g.typed * 2 < g.lines[g.line].text.len() {
+        g.typed = g.lines[g.line].text.len()
+        return
+    }
+    g.line += 1
+    g.typed = 0
+    if g.line < g.lines.len() { return }
+    let after = g.after
+    g.clear_talk()
+    g.scene = .World
+    match after {
+        .Nothing => {}
+        .OpenShop => { g.scene = .Shop; g.cursor = 0; g.note = "" }
+        .OpenQuiz => { g.scene = .Quiz; g.cursor = 0 }
+        .EnterHq => { g.go(HQ, 9, 12); g.face = .Up }
+        .FightJallen => {
+            let i = g.target
+            g.start_battle([make_jallen(i)], false)
+            g.battle.rule = i
+            g.battle.note = "A wild JALLEN permits itself in!"
+        }
+        .FightKing => g.start_battle([make_foe(KING)], true)
+        .Finish => { g.scene = .Ending; g.time = 0 }
+    }
+}
+
+priv fn Game.interact(mut g: Game) {
+    let (x, y) = neighbour(g.x, g.y, g.face)
+    if g.tile(x, y) == 'D' {
+        g.clear_talk()
+        if x == 3 { g.inn() }
+        if x == 12 { g.say("Supply", "Purchase card, three quotes and a memo, please. ...Kidding. Mostly."); g.after = .OpenShop }
+        if x == 19 { g.hq_door() }
+        return
+    }
+    if g.chest_at(x, y) is .Some(i) { g.open_chest(i); return }
+    let .Some(id) = g.npc_at(x, y) else { return }
+    g.clear_talk()
+    match id {
+        0 => g.eddie()
+        1 => {
+            g.say("Tam", "Printers, laptops and paperwork all hate a good Firewall. Zap ghosts with PoE, and freeze a Broadcast Storm!")
+            g.say("Tam", "Zombies and Jallens? Polly's STIG Smite. Nothing old survives a compliance check.")
+        }
+        2 => g.engineering()
+        4 => {
+            g.say("Polly", "Oh, thank goodness. I've run this help desk alone since the reorg. All nine reorgs.")
+            g.say("Polly", "You're hunting Jallens? I'm a security officer. I have a checklist with 312 items and a LOT of anger.")
+            g.say("", "Polly joined the team!")
+            let fen = make_hero(2)
+            while fen.lv < g.party[0].lv { level_up(mut fen) }
+            if g.arms { fen.atk += 6; fen.mag += 4 }
+            if g.cloaks { fen.def += 6 }
+            fen.hp = fen.max_hp
+            fen.mp = fen.max_mp
+            g.party.push(fen)
+        }
+        6 => g.the_twist()
+        7 => if g.quiz >= questions().len() {
+            g.say("PPS Kiosk", "You have answered everything. Please stop touching the screen.")
+        } else {
+            g.say("PPS Kiosk", "Welcome to the Ports, Protocols and Services kiosk. Correct answers earn budget.")
+            g.after = .OpenQuiz
+        }
+        8 => g.talk_felicity()
+        9 => g.talk_pete()
+        17 => g.talk_steve()
+        16 => {
+            g.say("Engineering", "I moved the road signs. It's a cleaner design.")
+            g.say("{me}", "There were no road signs.")
+            g.say("Engineering", "Exactly. You're welcome.")
+        }
+        10 | 11 | 12 | 13 | 14 | 15 => {
+            g.target = id - 10
+            g.say("Jallen", rule_text(id - 10))
+            g.say(if g.target % 2 == 0 { "{me}" } else { "Sudo" }, if g.target == 5 { "Rule ONE? You've been here the whole time?!" } else if g.target % 2 == 0 { "Not on my firewall." } else { "Kill it with a change ticket!" })
+            g.after = .FightJallen
+        }
+        _ => {
+            g.rest()
+            g.want_save = true
+            g.say("", "Config backed up! HP and bandwidth restored. Somebody finally typed 'write memory'.")
+        }
+    }
+}
+
+priv fn Game.engineering(mut g: Game) {
+    match g.roll(4) {
+        0 => g.say("Engineering", "I renamed every switch after a kind of cheese. The spreadsheet? No, I didn't update the spreadsheet.")
+        1 => g.say("Engineering", "Your outage window is approved! 3 a.m. Sunday. It's also last Sunday.")
+        2 => g.say("Engineering", "I need a diagram. In a format I haven't told you yet. By noon.")
+        _ => g.say("Engineering", "I made the VLANs more agile. Now there are 4,000 of them.")
+    }
+    if g.party.len() < 3 {
+        g.say("Engineering", "Oh, and we moved Polly's help desk to the far south-east of the DMZ. For synergy.")
+    } else {
+        g.say("{me}", "Why do you do this?")
+        g.say("Engineering", "It worked in the lab.")
+    }
+}
+
+priv fn Game.talk_felicity(mut g: Game) {
+    let n = g.felicity
+    g.felicity += 1
+    if n == 0 {
+        g.say("Felicity", "WHO TOUCHED THE FIREWALL?! WAS IT YOU? IT WAS ME? OKAY, IT WAS ME. I WAS HELPING!")
+        g.say("Felicity", "HERE! I MADE YOU COFFEE! I SPILLED MOST OF IT ON THE CORE SWITCH!")
+        g.items[POTION] += 2
+        g.say("", "Received 2 Coffees. They are both somehow half empty.")
+        g.say("Felicity", "I'M COMING WITH YOU! IN SPIRIT! I'LL HELP FROM HERE! LOUDLY!")
+        return
+    }
+    match n % 4 {
+        1 => g.say("Felicity", "I LABELED ALL THE CABLES! THEY ALL SAY 'CABLE'! WHY IS NOBODY HAPPY?!")
+        2 => g.say("Felicity", "I REBOOTED THE THING! NO, THE OTHER THING! WHY ARE THERE SO MANY THINGS?!")
+        3 => g.say("Felicity", "I'M NOT YELLING! THIS IS MY HELPING VOICE!")
+        _ => {
+            g.say("Felicity", "I REPLIED ALL TO ASK PEOPLE TO STOP REPLYING ALL! IT'S GOTTEN WORSE!")
+            g.say("{me}", "You're doing great, Felicity.")
+            g.say("Felicity", "I KNOW! THANK YOU! I'M SO UPSET!")
+        }
+    }
+}
+
+/// Pete never remembers the last conversation, which is sometimes useful.
+priv fn Game.talk_pete(mut g: Game) {
+    let n = g.pete
+    g.pete += 1
+    g.say("Pete", if n % 2 == 0 { "Oh, hi! Have we met? I'm Pete! I'm an imp!" } else { "A new face! Hello! I'm Pete! First time here?" })
+    if n > 0 { g.say("{me}", if n % 3 == 0 { "Pete. We spoke a minute ago." } else { "Pete, we do this every single time." }) }
+    match n % 5 {
+        0 => g.say("Pete", "Very important: the Jallens are ALL in the north. Never go south.")
+        1 => g.say("Pete", "Very important: the Jallens are ALL in the south. Who told you north? What an idiot.")
+        2 => g.say("Pete", "Jallens? Never heard of them. Lovely name. Is it Dutch?")
+        3 => g.say("Pete", "I wrote the admin password down so I'd never forget it! ...What was I saying? What password?")
+        _ => g.say("Pete", "Don't trust Leadership, they're the ones who... who... ooh, a butterfly!")
+    }
+    if n < 4 {
+        g.items[POTION] += 1
+        g.say("Pete", "Here, have a Coffee! I haven't given you one yet.")
+        if n > 0 { g.say("", "Received a Coffee. That's number ${n + 1}. Jesse says nothing.".replace("Jesse", g.name)) } else { g.say("", "Received a Coffee.") }
+    }
+}
+
+/// Steve rules the clouds. Steve does not know what a cloud is.
+priv fn Game.talk_steve(mut g: Game) {
+    let n = g.steve
+    g.steve += 1
+    if n == 0 {
+        g.say("Steve", "BEHOLD! I am Steve, Lord of the Cloud! I command all that is... up there. I think it's up there.")
+        g.say("{me}", "Steve, what does the cloud actually do?")
+        g.say("Steve", "It... floats? Look, I have a certification. Take these cloud credits before they evaporate!")
+        g.gold += 40
+        g.say("", "Received 40 dollars in cloud credits. Nobody knows what they were for, least of all Steve.")
+        return
+    }
+    match n % 6 {
+        1 => g.say("Steve", "Great news! We've gone serverless! I threw all the servers in a dumpster. ...Why are you making that face?")
+        2 => g.say("Steve", "I moved everything to the cloud, and then it RAINED. Do we have a backup? Is a backup a kind of umbrella?")
+        3 => g.say("Steve", "We're multi-cloud now. I counted three of them this morning. One looked like a duck.")
+        4 => g.say("Steve", "The monthly bill is four million dollars. I left one very small computer on. Its name is 'test'.")
+        5 => g.say("Steve", "I put all the files in a bucket and left it public. It's a bucket! Buckets are open at the top!")
+        _ => {
+            g.say("Steve", "Somebody asked me which region we're in. I said 'the sky one'. They wrote it down.")
+            g.say("Sudo", "{me}, hold me back.")
+        }
+    }
+}
+
+priv fn Game.hq_door(mut g: Game) {
+    if g.won { g.say("", "Headquarters is closed pending an investigation."); return }
+    if !g.briefed {
+        g.say("", "HEADQUARTERS. DHA Leadership. By appointment only.")
+        g.say("", "Through the door you can hear someone say 'let's take that offline'.")
+        return
+    }
+    g.say("Eddie Chaplin", "I'll walk in with you. They always liked my reports.")
+    g.after = .EnterHq
+}
+
+priv fn Game.the_twist(mut g: Game) {
+    g.say("Leadership", "Ah, {me}! Come in! Wonderful metrics. We have read every single report Eddie sent us.")
+    g.say("{me}", "Then you know six Jallens got in. Somebody approved those rules. I want to know who.")
+    g.say("Leadership", "Hm. Scroll down. Read the 'Approved by' line.")
+    g.say("{me}", "...'Approved by: DHA Leadership.' Rule 12. Rule 47. Rule 1. It's... all of them. It was YOU?")
+    g.say("Leadership", "Firewalls block things. Blocked things make tickets. Tickets turn our slide RED. But PERMIT ANY? Everything is GREEN, {me}. So very green.")
+    g.say("Eddie Chaplin", "My reports... I told you where every closed rule was. And you used them to put the Jallens BACK.")
+    g.say("Leadership", "And we thank you for your service, Eddie. Please see the attached certificate.")
+    g.say("Eddie Chaplin", "I can't unsend those reports. But I kept the audit logs. ALL the audit logs. {me}, take these. And finish it.")
+    g.rest()
+    g.items[POTION] += 3
+    g.items[ETHER] += 2
+    g.say("", "Eddie's audit logs restore the whole team! Received 3 Coffees and 2 Energy Drinks.")
+    g.say("{me}", "Leadership? Your request has been reviewed. Implicit. Deny.")
+    g.after = .FightKing
+}
+
+pub fn Game.rest(mut g: Game) {
+    for i in 0..g.party.len() {
+        g.party[i].hp = g.party[i].max_hp
+        g.party[i].mp = g.party[i].max_mp
+    }
+}
+
+priv fn Game.inn(mut g: Game) {
+    g.rest()
+    g.fade = 30
+    g.say("Break Room", "You lie down on the couch that nobody talks about. HP and bandwidth restored.")
+}
+
+priv fn Game.eddie(mut g: Game) {
+    let left = g.jallens_left()
+    if !g.met_elder {
+        g.met_elder = true
+        g.items[POTION] += 3
+        g.say("Eddie Chaplin", "Ahh, {me}. Sit. No, there are no chairs, we lost them in the reorg.")
+        g.say("Eddie Chaplin", "In my day a firewall denied everything, and we were grateful. Now there are six Jallens in our rules, holding the door for every horror on the internet.")
+        g.say("Eddie Chaplin", "Three nest in the DMZ. Three hide in the Core Data Center, north-east over the bridge. I have signed you in. Remove them all.")
+        g.say("Eddie Chaplin", "Find Polly first, at the help desk in the south-east. And do be patient with Engineering. I haven't managed it, but do try.")
+        g.say("Eddie Chaplin", "I'll report your progress to DHA Leadership. They take SUCH an interest in which rules you close.")
+        g.say("", "Received 3 Coffees.")
+        return
+    }
+    if left > 0 {
+        g.say("Eddie Chaplin", if left == 1 { "One Jallen left. A rule is only as good as the rule above it, {me}." } else { "$left Jallens remain. Remember: the wise packet knows its destination. The Jallen says 'any'." })
+        if left < 5 { g.say("Eddie Chaplin", "Odd thing. Leadership wrote back in four seconds and asked for the exact rule numbers. So thorough!") }
+        return
+    }
+    if !g.briefed {
+        g.briefed = true
+        g.say("Eddie Chaplin", "All six! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
+        g.say("Eddie Chaplin", "Leadership wants to congratulate you in person. They were strangely quiet about it.")
+        g.say("Eddie Chaplin", "Headquarters is the building right behind me. Back up your config first, {me}. Call it an old engineer's habit.")
+        return
+    }
+    g.say("Eddie Chaplin", if g.won { "Implicit deny, {me}. The most beautiful words in the language." } else { "The door to Headquarters is just behind me. Shall we?" })
+}
+
+priv fn Game.open_chest(mut g: Game, i: u64) {
+    g.clear_talk()
+    if g.opened[i] { g.say("", "Empty. Somebody already did an inventory."); return }
+    g.opened[i] = true
+    let all = chests()
+    let c = all[i]
+    if c.item == 9 {
+        g.gold += c.count
+        g.say("", "Found ${c.count} dollars of end-of-year money!")
+    } else {
+        g.items[c.item] += c.count
+        g.say("", "Found ${c.count} x ${item_name(c.item)}!")
+    }
+}
+
+/// Use an item on a party member. False when it would do nothing.
+pub fn Game.use_item(mut g: Game, id: u64, who: u64) -> bool {
+    if g.items[id] <= 0 { return false }
+    let h = g.party[who]
+    match id {
+        0 => {
+            if h.hp <= 0 || h.hp == h.max_hp { return false }
+            g.party[who].hp = std.num.min(h.hp + 50, h.max_hp)
+        }
+        1 => {
+            if h.hp <= 0 || h.mp == h.max_mp { return false }
+            g.party[who].mp = std.num.min(h.mp + 20, h.max_mp)
+        }
+        _ => {
+            if h.hp > 0 { return false }
+            g.party[who].hp = h.max_hp / 2
+        }
+    }
+    g.items[id] -= 1
+    true
+}
+
+// The field menu: depth 0 picks an entry, 1 an item, 2 who gets it.
+priv fn Game.menu_press(mut g: Game, b: Button) {
+    if b == .Back {
+        g.note = ""
+        if g.depth == 0 { g.scene = .World } else { g.depth -= 1 }
+        return
+    }
+    if g.depth == 0 {
+        g.cursor = move_cursor(g.cursor, b, 3)
+        if b != .Ok { return }
+        match g.cursor {
+            0 => { g.depth = 1; g.sub = 0; g.note = "" }
+            1 => { g.want_save = true; g.note = "Config saved. (write memory)" }
+            _ => g.scene = .World
+        }
+    } else if g.depth == 1 {
+        g.sub = move_cursor(g.sub, b, 3)
+        if b == .Ok && g.items[g.sub] > 0 { g.depth = 2; g.cursor = 0 }
+    } else {
+        g.cursor = move_cursor(g.cursor, b, g.party.len())
+        if b == .Ok {
+            let id = g.sub
+            let who = g.cursor
+            g.note = if g.use_item(id, who) { "${g.who(g.party[who].kind)} used ${item_name(id)}." } else { "It would have no effect." }
+            if g.items[id] <= 0 { g.depth = 1; g.cursor = 0 }
+        }
+    }
+}
+
+priv fn Game.shop_press(mut g: Game, b: Button) {
+    g.cursor = move_cursor(g.cursor, b, 5)
+    if b == .Back { g.scene = .World; g.cursor = 0; return }
+    if b == .Up || b == .Down { g.note = ""; return }
+    if b != .Ok { return }
+    g.buy(g.cursor)
+}
+
+pub fn Game.buy(mut g: Game, id: u64) {
+    if (id == 3 && g.arms) || (id == 4 && g.cloaks) { g.note = "You already have those. So says the hand receipt."; return }
+    if g.gold < item_price(id) { g.note = "Not enough budget. Try the PPS kiosk."; return }
+    g.gold -= item_price(id)
+    g.note = "Sign here. And here. And here."
+    if id < 3 { g.items[id] += 1; return }
+    for i in 0..g.party.len() {
+        if id == 3 { g.party[i].atk += 6; g.party[i].mag += 4 } else { g.party[i].def += 6 }
+    }
+    if id == 3 { g.arms = true } else { g.cloaks = true }
+}

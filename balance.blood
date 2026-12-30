@@ -1,0 +1,16 @@
+namespace jrpg.balance
+
+// Developer tool. `blood run --release jrpg.balance.main` lets a careful bot and a
+// lazy one play whole games, and reports how hard they found it.
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for n in 0..16 {
+        let g = jrpg.Game.new((n / 8 + 1) * 7919)
+        g.job = n / 2 % jrpg.JOBS
+        let t = jrpg.bot.Tally { lazy: n % 2 == 1 }
+        while t.ticks < 250000 && g.scene != .Ending { jrpg.bot.drive(mut g, mut t) }
+        let who = if t.lazy { "lazy   " } else { "careful" }
+        let done = if g.scene == .Ending { "finished" } else { "STUCK map ${g.map} at ${g.x},${g.y}, ${g.jallens_left()} left, scene World: ${g.scene == .World}, levels ${g.party[0].lv}, party ${g.party.len()}, budget ${g.gold}, quiz ${g.quiz}" }
+        std.sys.Stdio.write_out("${jrpg.job_name(g.job)}, $who $done, ${t.ticks / 3600} min, ${t.battles} random battles, ${t.defeats} defeats, boss at level ${t.king_level} in ${t.king_rounds} rounds, ${t.king_tries} tries\n")?
+    }
+}

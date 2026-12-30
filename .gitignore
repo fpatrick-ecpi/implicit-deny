@@ -1,0 +1,13 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/jrpg
+/Implicit Deny.app/
+/shots/
+*.save
+.DS_Store
