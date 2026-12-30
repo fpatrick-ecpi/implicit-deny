@@ -151,3 +151,19 @@ pub fn effect(id: u64) -> Vec<i16> {
     }
     pcm(bus)
 }
+
+/// Press a button and say which sound goes with what it did.
+pub fn press_cue(mut g: Game, b: Button) -> u64 {
+    let before = g.scene
+    let gold = g.gold
+    let party = g.party.len()
+    let (tx, ty) = neighbour(g.x, g.y, g.face)
+    let chest: Option<u64> = if b == .Ok && before == .World { g.chest_at(tx, ty) } else { .None }
+    let fresh = if chest is .Some(i) { !g.opened[i] } else { false }
+    g.press(b)
+    if g.party.len() > party || gold != g.gold || (fresh && g.scene == .Talk) || g.want_save { LOOT }
+    else if b == .Back { CANCEL }
+    else if b == .Ok { OK }
+    else if before is .Menu | .Shop | .Battle | .Create | .Quiz || (before == .Title && g.has_save) { NAV }
+    else { 255 }
+}

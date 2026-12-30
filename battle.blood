@@ -6,7 +6,7 @@ const HIT_TIME: u64 = 46
 
 pub fn Game.start_battle(mut g: Game, move foes: Vec<Foe>, boss: bool) {
     let b = Battle.empty()
-    b.note = if boss { "DHA LEADERSHIP schedules a meeting. With VIOLENCE." } else if foes.len() > 1 { "Unauthorized traffic! They got in through ANY ANY!" } else { "${foe_name(foes[0].kind)} appears on the network!" }
+    b.note = if boss { "BHA LEADERSHIP schedules a meeting. With VIOLENCE." } else if foes.len() > 1 { "Unauthorized traffic! They got in through ANY ANY!" } else { "${foe_name(foes[0].kind)} appears on the network!" }
     b.foes = move foes
     b.boss = boss
     b.wait = 60
@@ -69,13 +69,13 @@ priv fn Game.meddle(mut g: Game) {
         }
         6 => {
             for i in 0..g.party.len() { if g.party[i].hp > 0 { g.party[i].mp = std.num.min(g.party[i].max_mp, g.party[i].mp + 5) } }
-            g.battle.note = "STEVE: I scaled something! Is that good? Team gains 5 BW!"
+            g.battle.note = "STEVENIMBUS: I scaled something! Is that good? Team gains 5 BW!"
         }
         7 => {
             for i in living_foes(g.battle) { g.battle.foes[i].hp = std.num.max(1, g.battle.foes[i].hp - 10) }
-            g.battle.note = "STEVE moved the enemies to the cloud! It rained. 10 damage!"
+            g.battle.note = "STEVENIMBUS moved the enemies to the cloud! It rained. 10 damage!"
         }
-        8 => g.battle.note = "STEVE: Have we tried MORE cloud? Nothing happens."
+        8 => g.battle.note = "STEVENIMBUS: Have we tried MORE cloud? Nothing happens."
         _ => g.battle.note = "FELICITY: I'M HELPING! (It is unclear how.)"
     }
 }
@@ -404,10 +404,10 @@ priv fn Game.leave_won(mut g: Game) {
     g.typed = 0
     g.say("Leadership", "Per my last email... aaaaargh...")
     g.say("Sudo", "The dashboard's gone red. All of it. {me}, it's BEAUTIFUL.")
-    g.say("Eddie Chaplin", "Thirty years I sent my reports up. From today, I'm sending them to the Inspector General.")
+    g.say("Eddy Chapstick", "Thirty years I sent my reports up. From today, I'm sending them to the Inspector General.")
     g.say("Felicity", "DID WE WIN?! WAS IT ME?! IT WAS A LITTLE BIT ME!")
-    g.say("Pete", "Hi! I'm Pete! Have we met? What are we celebrating?")
-    g.say("Steve", "I'd like to move this victory to the cloud. Does anyone know how I do that?")
+    g.say("Re-Pete", "Hi! I'm Re-Pete! Have we met? What are we celebrating?")
+    g.say("Stevenimbus", "I'd like to move this victory to the cloud. Does anyone know how I do that?")
     g.say("Engineering", "Great work. So, we've had an idea about the firewall...")
     g.say("{me}", "No.")
     g.scene = .Talk

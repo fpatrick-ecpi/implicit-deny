@@ -11,3 +11,4 @@
 /shots/
 *.save
 .DS_Store
+/.claude/

@@ -44,7 +44,7 @@ pub fn foe_name(kind: u64) -> str {
         4 => "Broadcast Storm"
         5 => "Change Request"
         6 => "Jallen"
-        _ => "DHA Leadership"
+        _ => "BHA Leadership"
     }
 }
 
@@ -158,7 +158,7 @@ pub fn questions() -> Vec<Question> {
         Question { ask: "SNMP traps arrive on which UDP port?", a: "161", b: "162", c: "The loading dock", right: 1, quip: "Correct. Community string: 'public'. We know. We KNOW." },
         Question { ask: "'The network is down!' What do you check first?", a: "Is it plugged in?", b: "The entire base", c: "Your retirement date", right: 0, quip: "Correct. It was not plugged in." },
         Question { ask: "Which port is LDAP over TLS?", a: "389", b: "21", c: "636", right: 2, quip: "Correct. You are now insufferable at parties." },
-        Question { ask: "What is 'the cloud', really?", a: "Someone else's computer", b: "Weather", c: "Ask Steve", right: 0, quip: "Correct. Please do not tell Steve. It would break Steve's heart." },
+        Question { ask: "What is 'the cloud', really?", a: "Someone else's computer", b: "Weather", c: "Ask Stevenimbus", right: 0, quip: "Correct. Please do not tell Stevenimbus. It would break Stevenimbus's heart." },
         Question { ask: "Who approved PERMIT ANY ANY?", a: "Nobody remembers", b: "It was temporary", c: "[REDACTED BY LEADERSHIP]", right: 2, quip: "...Huh. The kiosk was not supposed to show you that." },
     ]
 }
@@ -392,7 +392,7 @@ pub fn solid(t: u8) -> bool {
 }
 
 /// People and things that stand on a map tile. `look` 10 is a backup disk, 11
-/// Leadership, 12 the kiosk, 13 a Jallen, 14 Pete, 15 Steve.
+/// Leadership, 12 the kiosk, 13 a Jallen, 14 Re-Pete, 15 Stevenimbus.
 @derive(Copy)
 pub struct Npc { map: u64, x: u64, y: u64, id: u64, look: u64 }
 

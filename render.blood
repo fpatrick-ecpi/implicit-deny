@@ -60,6 +60,9 @@ pub fn my_colors(g: Game) -> [u32; 4] {
     [hair, shirt, mix(shirt, 0x141428, 140), skin]
 }
 
+/// The name of the choose button on this device.
+fn ok_key(g: Game) -> str { if g.touch { "OK" } else { "Enter" } }
+
 fn draw_title(g: Game, mut c: Canvas) {
     twilight(g, mut c)
     big_text(mut c, 134, 30, "IMPLICIT DENY", 3)
@@ -72,9 +75,10 @@ fn draw_title(g: Game, mut c: Canvas) {
         c.text_mid(102, "New Game", if g.cursor == 0 { GOLD } else { DIM })
         c.text_mid(114, "Continue", if g.cursor == 1 { GOLD } else { DIM })
     } else {
-        c.text_mid(107, "Press Enter to log in", GOLD)
+        c.text_mid(if g.hardcore { 102 } else { 107 }, "Press ${ok_key(g)} to log in", GOLD)
+        if g.hardcore { c.text_mid(114, "HARDCORE: no saves", RED) }
     }
-    c.text_mid(194, "WASD / Arrows  Move     Z  Choose     X  Back     M  Audio", 0xd3badb)
+    if !g.touch { c.text_mid(194, "WASD / Arrows  Move     Z  Choose     X  Back     M  Audio", 0xd3badb) }
 }
 
 fn draw_create(g: Game, mut c: Canvas) {
@@ -113,10 +117,10 @@ fn draw_create(g: Game, mut c: Canvas) {
     if g.cursor == 5 { pointer(g, mut c, 117, 141) }
     c.window(10, 172, 300, 28)
     let help = match g.cursor {
-        0 => "Type a name. Backspace deletes. Enter continues."
+        0 => if g.touch { "Tap Type name to change it. OK continues." } else { "Type a name. Backspace deletes. Enter continues." }
         1 | 2 | 3 => "Left and right to change. HR will ignore it anyway."
         4 => job_help(g.job)
-        _ => "By pressing Enter you accept 94 pages of terms."
+        _ => "By pressing ${ok_key(g)} you accept 94 pages of terms."
     }
     c.text_mid(182, help, CREAM)
 }
@@ -137,7 +141,7 @@ fn draw_quiz(g: Game, mut c: Canvas) {
         if g.cursor == i { pointer(g, mut c, 42, y) }
     }
     c.window(20, 172, 280, 24)
-    c.text_mid(180, "Each right answer earns $$25.  Esc to leave.", DIM)
+    c.text_mid(180, "Each right answer earns $$25.  ${if g.touch { "Back" } else { "Esc" }} to leave.", DIM)
 }
 
 fn draw_ending(g: Game, mut c: Canvas) {
@@ -147,20 +151,21 @@ fn draw_ending(g: Game, mut c: Canvas) {
     c.text_mid(66, "The Jallens are gone. Leadership is under review.", CREAM)
     c.text_mid(78, "The dashboard is red, and for once it is honest.", CREAM)
     c.text_mid(96, "${g.name}, ${grade(g.party[0].lv)}, still has 47 unread tickets.", GOLD)
+    if g.hardcore { c.text_mid(180, "HARDCORE: cleared in one shift, ${g.played / 3600} minutes.", RED) }
     c.text_mid(112, "Felicity is still yelling. Happily, this time.", 0xffb090)
-    c.text_mid(124, "Steve is looking for the cloud. Pete is new here.", 0xa8d0ff)
+    c.text_mid(124, "Stevenimbus is looking for the cloud. Re-Pete is new here.", 0xa8d0ff)
     let cast: [u64; 7] = [0, 1, 2, 3, 6, 14, 15]
     for i in 0..cast.len() {
         let hop = if (g.time / 12 + i) % 4 == 0 { 3 } else { 0 }
         draw_look(g, mut c, cast[i], 62 + i.to_i64() * 30, 150 - hop)
     }
-    if g.time > 60 { c.text_mid(194, "Press Enter to return to the title", 0xd3badb) }
+    if g.time > 60 { c.text_mid(194, "Press ${ok_key(g)} to return to the title", 0xd3badb) }
 }
 
 /// A person facing us, with whatever makes them them.
 fn draw_look(g: Game, mut c: Canvas, look: u64, x: i64, y: i64) {
     if look == 15 {
-        // Steve hovers. Steve does not know how.
+        // Stevenimbus hovers. Stevenimbus does not know how.
         let bob = (g.time / 16 % 4).to_i64()
         let up = y - 5 - (if bob == 3 { 1 } else { bob })
         c.tint(x - 2, y + 13, 16, 3, 0x102010, 90)
@@ -769,9 +774,9 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
         }
         .Won => {
             let _ = c.text(14, 150, "Port closed.", CREAM)
-            if g.battle.wait == 0 { let _ = c.text(14, 190, "Press Enter", if g.time / 20 % 2 == 0 { GOLD } else { DIM }) }
+            if g.battle.wait == 0 { let _ = c.text(14, 190, "Press ${ok_key(g)}", if g.time / 20 % 2 == 0 { GOLD } else { DIM }) }
         }
-        .Lost => { let _ = c.text(14, 150, "Press Enter", GOLD) }
+        .Lost => { let _ = c.text(14, 150, "Press ${ok_key(g)}", GOLD) }
         _ => {}
     }
     if b == .Won {

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Implicit Deny</title>
+<meta name="description" content="A silly JRPG about firewalls, printers and one very bad rule.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path fill='%23d8433c' d='M1 1h1v1h4V1h1v6H1z'/><path fill='%23fff' d='M2 3h1v1H2zM5 3h1v1H5zM2 5h4v1H2z'/></svg>">
+<style>
+  :root { --ink: #f8f0d8; --gold: #f2c14e; --night: #0c0d22; --panel: #232c66; --line: #e8d9a8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--night); color: var(--ink); font: 16px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); overscroll-behavior: none; }
+  canvas { display: block; width: min(100%, calc((100dvh - 126px) * 320 / 208), 1280px); aspect-ratio: 320 / 208; image-rendering: pixelated; border-radius: 6px; background: #000; touch-action: manipulation; outline: none; }
+  canvas:focus-visible { box-shadow: 0 0 0 2px var(--gold); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  button { font: inherit; color: var(--ink); background: var(--panel); border: 2px solid var(--line); border-radius: 6px; min-height: 40px; padding: 4px 14px; cursor: pointer; }
+  button:hover { background: #33408c; }
+  button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  small { opacity: .75; text-align: center; }
+  #pad { display: none; width: min(100%, 520px); justify-content: space-between; align-items: center; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #pad button { touch-action: none; -webkit-touch-callout: none; padding: 0; }
+  .cross { display: grid; grid-template: repeat(3, 54px) / repeat(3, 54px); }
+  .cross button { width: 54px; height: 54px; font-size: 22px; }
+  .up { grid-area: 1 / 2; } .left { grid-area: 2 / 1; } .right { grid-area: 2 / 3; } .down { grid-area: 3 / 2; }
+  .acts { display: flex; gap: 14px; align-items: flex-end; }
+  .acts button { width: 76px; height: 76px; border-radius: 50%; }
+  .acts .ok { background: #a03c30; margin-bottom: 26px; }
+  @media (pointer: coarse) { #pad { display: flex; } canvas { width: min(100%, calc((100dvh - 322px) * 320 / 208)); } }
+  @media (pointer: coarse) and (orientation: landscape) {
+    canvas { width: min(calc(100% - 360px), calc((100dvh - 64px) * 320 / 208)); }
+    #pad { position: fixed; inset: auto 8px 8px 8px; width: auto; pointer-events: none; } #pad button { pointer-events: auto; }
+    small { display: none; }
+  }
+  #say { margin: 0; min-height: 1.45em; color: var(--gold); text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="208" tabindex="0" role="img" aria-label="Implicit Deny, a pixel art role-playing game. Arrow keys move, Enter chooses, Escape goes back."></canvas>
+<div id="pad">
+  <div class="cross">
+    <button class="up" data-b="1" aria-label="Up">▲</button><button class="left" data-b="3" aria-label="Left">◀</button>
+    <button class="right" data-b="4" aria-label="Right">▶</button><button class="down" data-b="2" aria-label="Down">▼</button>
+  </div>
+  <div class="acts"><button data-b="6">Back</button><button class="ok" data-b="5">OK</button></div>
+</div>
+<p id="say" role="status"></p>
+<div class="bar">
+  <button id="name" hidden>Type name</button>
+  <button id="save">Save game</button>
+  <button id="mute" aria-pressed="false">Sound: on</button>
+</div>
+<small id="note">Loading…</small>
+<script>
+"use strict";
+(async () => {
+  const MUTE = "implicit-deny.muted", NONE = 255;
+  const $ = id => document.getElementById(id);
+  const canvas = $("screen"), pen = canvas.getContext("2d"), note = $("note");
+  // Only the sound setting is remembered. The game itself is never saved.
+  const store = {
+    get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+  };
+
+  let x;
+  try {
+    const bytes = await (await fetch("game.wasm")).arrayBuffer();
+    x = (await WebAssembly.instantiate(bytes, {})).instance.exports;
+    if (x.__wasm_call_ctors) x.__wasm_call_ctors();
+  } catch (e) {
+    note.textContent = "The game could not start in this browser. Please try an up-to-date Chrome, Safari, Firefox or Edge.";
+    console.error(e); return;
+  }
+  const alloc = n => { const p = x.blood_alloc(n, 16) >>> 0; if (!p) throw new Error("out of memory"); return p; };
+  const mem = (p, n) => new Uint8Array(x.memory.buffer, p, n);
+  const withText = (s, f) => { const b = new TextEncoder().encode(s), p = alloc(b.length + 1); mem(p, b.length).set(b); try { return f(p, b.length); } finally { x.blood_free(p, b.length + 1); } };
+
+  const h = x.game_open(BigInt(Date.now()), matchMedia("(pointer: coarse)").matches ? 1 : 0);
+
+  // ---- Sound: made by the game itself, one tune at a time, when first needed.
+  let audio = null, gain, clips = {}, song = null, playing = -1, muted = store.get(MUTE) === "1";
+  const clip = id => {
+    if (clips[id]) return clips[id];
+    const most = 1400000, p = alloc(most * 2), n = x.game_sound(id, p, most);
+    const from = new Int16Array(x.memory.buffer, p, n), b = audio.createBuffer(1, Math.max(n, 1), 24000), to = b.getChannelData(0);
+    for (let i = 0; i < n; i++) to[i] = from[i] / 32768;
+    x.blood_free(p, most * 2);
+    return clips[id] = b;
+  };
+  const play = (id, loud, loop) => {
+    const s = audio.createBufferSource(), g = audio.createGain();
+    s.buffer = clip(id); s.loop = loop; g.gain.value = loud; s.connect(g).connect(gain); s.start(); return s;
+  };
+  const cue = id => { if (audio && !muted && id !== NONE) play(id, .58, false); };
+  const hush = () => { if (song) { try { song.stop(); } catch {} song = null; } };
+  const wake = () => {
+    if (!audio) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; audio = new A(); gain = audio.createGain(); gain.connect(audio.destination); }
+    if (audio.state !== "running") audio.resume();
+  };
+  const score = () => {
+    if (!audio || muted) return;
+    const want = x.game_music(h);
+    if (want === playing) return;
+    hush(); playing = want;
+    if (want >= 100) { cue(want - 100); return; }
+    if (want === 4 || want === 5) cue(21);
+    song = play(want, .39, true);
+  };
+  const showMute = () => { $("mute").textContent = muted ? "Sound: off" : "Sound: on"; $("mute").setAttribute("aria-pressed", muted); };
+  const flip = () => { muted = !muted; store.set(MUTE, muted ? "1" : "0"); playing = -1; hush(); if (!muted) wake(); showMute(); };
+  showMute();
+
+  // ---- Keys and touch
+  const KEYS = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 3, ArrowRight: 4, Enter: 5, Escape: 6, Backspace: 6 };
+  const LETTERS = { w: 1, s: 2, a: 3, d: 4, " ": 5, z: 5, x: 6 };
+  let held = [];
+  const down = (b, fresh) => { if (audio) wake(); held = held.filter(k => k !== b); held.push(b); if (fresh || b < 5) cue(x.game_press(h, b, fresh ? 1 : 0)); };
+  const up = b => { held = held.filter(k => k !== b); };
+  addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLButtonElement && (e.key === "Enter" || e.key === " ")) return;
+    if (x.game_typing(h) && e.key.length === 1) { e.preventDefault(); wake(); x.game_type(h, e.key.charCodeAt(0)); return; }
+    if (e.key.toLowerCase() === "m") { if (!e.repeat) flip(); return; }
+    const b = KEYS[e.key] || LETTERS[e.key.toLowerCase()];
+    if (!b) return;
+    e.preventDefault(); wake(); down(b, !e.repeat);
+  });
+  addEventListener("keyup", e => { const b = KEYS[e.key] || LETTERS[e.key.toLowerCase()]; if (b) up(b); });
+  addEventListener("blur", () => { held = []; });
+  for (const el of document.querySelectorAll("#pad button")) {
+    const b = +el.dataset.b;
+    el.addEventListener("pointerdown", e => { e.preventDefault(); el.setPointerCapture(e.pointerId); down(b, true); });
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(t, () => up(b));
+    el.addEventListener("contextmenu", e => e.preventDefault());
+    // Switch controls and screen readers send only a click.
+    el.addEventListener("click", e => { if (e.detail === 0) { down(b, true); up(b); } });
+  }
+  for (const t of ["pointerup", "touchend", "click"]) document.addEventListener(t, wake);
+  canvas.addEventListener("pointerdown", () => canvas.focus());
+  $("mute").onclick = () => { flip(); canvas.focus(); };
+  const ROADMAP = [
+    "Engineering said saving is on the roadmap.",
+    "Engineering said it's STILL on the roadmap.",
+    "Saving has moved to next quarter. So has the roadmap.",
+    "Engineering wants a diagram of what you mean by 'save'.",
+    "FELICITY: I SAVED IT! ...I SAVED THE WRONG THING!",
+    "Stevenimbus saved your game to the cloud. Nobody knows which cloud.",
+    "Your save request was approved! For last Sunday.",
+    "Re-Pete says: what save button?"
+  ];
+  let asked = 0, fades;
+  $("save").onclick = () => {
+    $("say").textContent = ROADMAP[asked++ % ROADMAP.length]; cue(10);
+    clearTimeout(fades); fades = setTimeout(() => { $("say").textContent = ""; }, 6000);
+    canvas.focus();
+  };
+  $("name").onclick = () => { const s = prompt("Your name (up to 8 letters)", ""); if (s) withText(s, (p, n) => x.game_name(h, p, n)); canvas.focus(); };
+
+  // ---- Sixty steps a second, however fast the screen is
+  const px = alloc(320 * 208 * 4), image = pen.createImageData(320, 208);
+  let last = performance.now(), owed = 0;
+  const frame = now => {
+    owed += Math.min(now - last, 100); last = now;
+    while (owed >= 1000 / 60) {
+      owed -= 1000 / 60;
+      let dir = 0; for (const b of held) if (b < 5) dir = b;
+      cue(x.game_tick(h, dir));
+    }
+    score();
+    x.game_draw(h, px, 320 * 208 * 4);
+    image.data.set(mem(px, 320 * 208 * 4)); pen.putImageData(image, 0, 0);
+    $("name").hidden = !(x.game_typing(h) && matchMedia("(pointer: coarse)").matches);
+    requestAnimationFrame(frame);
+  };
+  addEventListener("beforeunload", e => { if (x.game_running(h)) e.preventDefault(); });
+  document.addEventListener("visibilitychange", () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
+  note.textContent = "Hardcore: no saves, so keep this page open. A parody: not a real agency, not real events.";
+  canvas.focus(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

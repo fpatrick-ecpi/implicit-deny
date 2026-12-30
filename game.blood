@@ -95,6 +95,12 @@ pub struct Game {
     seed: u64
     time: u64
     has_save: bool
+    /// No saving: the whole game in one sitting.
+    hardcore: bool
+    /// Played with on-screen buttons, so hints name those instead of keys.
+    touch: bool
+    /// Ticks since the story began.
+    played: u64
     /// Who the player made at the start.
     name: str
     hair: u64
@@ -124,7 +130,7 @@ pub fn Game.new(seed: u64) -> Game {
         cursor: 0, sub: 0, depth: 0, note: "", fade: 0, banner: 0, battle: Battle.empty()
         seed: seed % 2147483646 + 1, time: 0, name: "Jesse", hair: BALD, skin: 1, shirt: 0, job: 0
         gone: Vec.filled<bool>(JALLENS, false), target: 0, briefed: false, quiz: 0, pete: 0, felicity: 0, steve: 0
-        has_save: false, want_save: false, want_load: false
+        has_save: false, hardcore: false, touch: false, played: 0, want_save: false, want_load: false
     }
 }
 
@@ -223,6 +229,7 @@ pub fn neighbour(x: u64, y: u64, b: Button) -> (u64, u64) {
 /// One sixtieth of a second. `held` is the direction being held down.
 pub fn Game.tick(mut g: Game, held: Option<Button>) {
     g.time += 1
+    if g.scene != .Title && g.scene != .Create && g.scene != .Ending { g.played += 1 }
     if g.fade > 0 { g.fade -= 1 }
     if g.banner > 0 { g.banner -= 1 }
     match g.scene {
@@ -251,7 +258,7 @@ priv fn Game.walk(mut g: Game, held: Option<Button>) {
     if g.map == FIELD && g.tile(nx, ny) == 'O' && !g.met_elder {
         g.clear_talk()
         g.say("Engineering", "Halt! The data center is closed for a design review. It started in March.")
-        g.say("{me}", "Eddie Chaplin can sign me in. I'd better go and see him.")
+        g.say("{me}", "Eddy Chapstick can sign me in. I'd better go and see him.")
         g.stride = 0
         return
     }
@@ -315,9 +322,13 @@ pub fn Game.press(mut g: Game, b: Button) {
         .Battle => g.battle_press(b)
         .Ending => if b == .Ok && g.time > 60 {
             let keep = g.has_save
+            let hard = g.hardcore
+            let touch = g.touch
             let seed = g.seed
             g = Game.new(seed)
             g.has_save = keep
+            g.hardcore = hard
+            g.touch = touch
         }
     }
 }
@@ -400,13 +411,13 @@ pub fn Game.begin(mut g: Game) {
     g.fade = 30
     g.banner = 150
     g.clear_talk()
-    g.say("", "Fort Uptime. Home of the network that holds the whole Defense Health Agency together. Nobody has ever said thank you.")
+    g.say("", "Fort Uptime. Home of the network that holds the whole BHA together. Nobody has ever said thank you.")
     g.say("", "But something has crept into the firewalls. Small. Evil. Extremely permissive. The old engineers call them... JALLENS.")
     g.say("", "A Jallen is a PERMIT ANY rule that learned to walk. Wherever one nests, it holds the door open for every evil creature on the internet.")
     g.say("Sudo", "{me}! The vending machine is talking to the MRI. The MRI is talking to Belarus. It's Jallens. It's ALWAYS Jallens.")
     g.say("{me}", job_intro(g.job))
     g.say("{me}", "And I hate Jallens.")
-    g.say("Sudo", "Eddie Chaplin wants you. Up the path, on the right. Wise one, white hair, sighs a lot.")
+    g.say("Sudo", "Eddy Chapstick wants you. Up the path, on the right. Wise one, white hair, sighs a lot.")
 }
 
 priv fn Game.talk_press(mut g: Game) {
@@ -490,6 +501,10 @@ priv fn Game.interact(mut g: Game) {
         }
         _ => {
             g.rest()
+            if g.hardcore {
+                g.say("", "HP and bandwidth restored! No backup, though. Engineering says that is on the roadmap.")
+                return
+            }
             g.want_save = true
             g.say("", "Config backed up! HP and bandwidth restored. Somebody finally typed 'write memory'.")
         }
@@ -534,46 +549,46 @@ priv fn Game.talk_felicity(mut g: Game) {
     }
 }
 
-/// Pete never remembers the last conversation, which is sometimes useful.
+/// Re-Pete never remembers the last conversation, which is sometimes useful.
 priv fn Game.talk_pete(mut g: Game) {
     let n = g.pete
     g.pete += 1
-    g.say("Pete", if n % 2 == 0 { "Oh, hi! Have we met? I'm Pete! I'm an imp!" } else { "A new face! Hello! I'm Pete! First time here?" })
-    if n > 0 { g.say("{me}", if n % 3 == 0 { "Pete. We spoke a minute ago." } else { "Pete, we do this every single time." }) }
+    g.say("Re-Pete", if n % 2 == 0 { "Oh, hi! Have we met? I'm Re-Pete! I'm an imp!" } else { "A new face! Hello! I'm Re-Pete! First time here?" })
+    if n > 0 { g.say("{me}", if n % 3 == 0 { "Re-Pete. We spoke a minute ago." } else { "Re-Pete, we do this every single time." }) }
     match n % 5 {
-        0 => g.say("Pete", "Very important: the Jallens are ALL in the north. Never go south.")
-        1 => g.say("Pete", "Very important: the Jallens are ALL in the south. Who told you north? What an idiot.")
-        2 => g.say("Pete", "Jallens? Never heard of them. Lovely name. Is it Dutch?")
-        3 => g.say("Pete", "I wrote the admin password down so I'd never forget it! ...What was I saying? What password?")
-        _ => g.say("Pete", "Don't trust Leadership, they're the ones who... who... ooh, a butterfly!")
+        0 => g.say("Re-Pete", "Very important: the Jallens are ALL in the north. Never go south.")
+        1 => g.say("Re-Pete", "Very important: the Jallens are ALL in the south. Who told you north? What an idiot.")
+        2 => g.say("Re-Pete", "Jallens? Never heard of them. Lovely name. Is it Dutch?")
+        3 => g.say("Re-Pete", "I wrote the admin password down so I'd never forget it! ...What was I saying? What password?")
+        _ => g.say("Re-Pete", "Don't trust Leadership, they're the ones who... who... ooh, a butterfly!")
     }
     if n < 4 {
         g.items[POTION] += 1
-        g.say("Pete", "Here, have a Coffee! I haven't given you one yet.")
+        g.say("Re-Pete", "Here, have a Coffee! I haven't given you one yet.")
         if n > 0 { g.say("", "Received a Coffee. That's number ${n + 1}. Jesse says nothing.".replace("Jesse", g.name)) } else { g.say("", "Received a Coffee.") }
     }
 }
 
-/// Steve rules the clouds. Steve does not know what a cloud is.
+/// Stevenimbus rules the clouds. Stevenimbus does not know what a cloud is.
 priv fn Game.talk_steve(mut g: Game) {
     let n = g.steve
     g.steve += 1
     if n == 0 {
-        g.say("Steve", "BEHOLD! I am Steve, Lord of the Cloud! I command all that is... up there. I think it's up there.")
-        g.say("{me}", "Steve, what does the cloud actually do?")
-        g.say("Steve", "It... floats? Look, I have a certification. Take these cloud credits before they evaporate!")
+        g.say("Stevenimbus", "BEHOLD! I am Stevenimbus, Lord of the Cloud! I command all that is... up there. I think it's up there.")
+        g.say("{me}", "Stevenimbus, what does the cloud actually do?")
+        g.say("Stevenimbus", "It... floats? Look, I have a certification. Take these cloud credits before they evaporate!")
         g.gold += 40
-        g.say("", "Received 40 dollars in cloud credits. Nobody knows what they were for, least of all Steve.")
+        g.say("", "Received 40 dollars in cloud credits. Nobody knows what they were for, least of all Stevenimbus.")
         return
     }
     match n % 6 {
-        1 => g.say("Steve", "Great news! We've gone serverless! I threw all the servers in a dumpster. ...Why are you making that face?")
-        2 => g.say("Steve", "I moved everything to the cloud, and then it RAINED. Do we have a backup? Is a backup a kind of umbrella?")
-        3 => g.say("Steve", "We're multi-cloud now. I counted three of them this morning. One looked like a duck.")
-        4 => g.say("Steve", "The monthly bill is four million dollars. I left one very small computer on. Its name is 'test'.")
-        5 => g.say("Steve", "I put all the files in a bucket and left it public. It's a bucket! Buckets are open at the top!")
+        1 => g.say("Stevenimbus", "Great news! We've gone serverless! I threw all the servers in a dumpster. ...Why are you making that face?")
+        2 => g.say("Stevenimbus", "I moved everything to the cloud, and then it RAINED. Do we have a backup? Is a backup a kind of umbrella?")
+        3 => g.say("Stevenimbus", "We're multi-cloud now. I counted three of them this morning. One looked like a duck.")
+        4 => g.say("Stevenimbus", "The monthly bill is four million dollars. I left one very small computer on. Its name is 'test'.")
+        5 => g.say("Stevenimbus", "I put all the files in a bucket and left it public. It's a bucket! Buckets are open at the top!")
         _ => {
-            g.say("Steve", "Somebody asked me which region we're in. I said 'the sky one'. They wrote it down.")
+            g.say("Stevenimbus", "Somebody asked me which region we're in. I said 'the sky one'. They wrote it down.")
             g.say("Sudo", "{me}, hold me back.")
         }
     }
@@ -582,27 +597,27 @@ priv fn Game.talk_steve(mut g: Game) {
 priv fn Game.hq_door(mut g: Game) {
     if g.won { g.say("", "Headquarters is closed pending an investigation."); return }
     if !g.briefed {
-        g.say("", "HEADQUARTERS. DHA Leadership. By appointment only.")
+        g.say("", "HEADQUARTERS. BHA Leadership. By appointment only.")
         g.say("", "Through the door you can hear someone say 'let's take that offline'.")
         return
     }
-    g.say("Eddie Chaplin", "I'll walk in with you. They always liked my reports.")
+    g.say("Eddy Chapstick", "I'll walk in with you. They always liked my reports.")
     g.after = .EnterHq
 }
 
 priv fn Game.the_twist(mut g: Game) {
-    g.say("Leadership", "Ah, {me}! Come in! Wonderful metrics. We have read every single report Eddie sent us.")
+    g.say("Leadership", "Ah, {me}! Come in! Wonderful metrics. We have read every single report Eddy sent us.")
     g.say("{me}", "Then you know six Jallens got in. Somebody approved those rules. I want to know who.")
     g.say("Leadership", "Hm. Scroll down. Read the 'Approved by' line.")
-    g.say("{me}", "...'Approved by: DHA Leadership.' Rule 12. Rule 47. Rule 1. It's... all of them. It was YOU?")
+    g.say("{me}", "...'Approved by: BHA Leadership.' Rule 12. Rule 47. Rule 1. It's... all of them. It was YOU?")
     g.say("Leadership", "Firewalls block things. Blocked things make tickets. Tickets turn our slide RED. But PERMIT ANY? Everything is GREEN, {me}. So very green.")
-    g.say("Eddie Chaplin", "My reports... I told you where every closed rule was. And you used them to put the Jallens BACK.")
-    g.say("Leadership", "And we thank you for your service, Eddie. Please see the attached certificate.")
-    g.say("Eddie Chaplin", "I can't unsend those reports. But I kept the audit logs. ALL the audit logs. {me}, take these. And finish it.")
+    g.say("Eddy Chapstick", "My reports... I told you where every closed rule was. And you used them to put the Jallens BACK.")
+    g.say("Leadership", "And we thank you for your service, Eddy. Please see the attached certificate.")
+    g.say("Eddy Chapstick", "I can't unsend those reports. But I kept the audit logs. ALL the audit logs. {me}, take these. And finish it.")
     g.rest()
     g.items[POTION] += 3
     g.items[ETHER] += 2
-    g.say("", "Eddie's audit logs restore the whole team! Received 3 Coffees and 2 Energy Drinks.")
+    g.say("", "Eddy's audit logs restore the whole team! Received 3 Coffees and 2 Energy Drinks.")
     g.say("{me}", "Leadership? Your request has been reviewed. Implicit. Deny.")
     g.after = .FightKing
 }
@@ -625,27 +640,27 @@ priv fn Game.eddie(mut g: Game) {
     if !g.met_elder {
         g.met_elder = true
         g.items[POTION] += 3
-        g.say("Eddie Chaplin", "Ahh, {me}. Sit. No, there are no chairs, we lost them in the reorg.")
-        g.say("Eddie Chaplin", "In my day a firewall denied everything, and we were grateful. Now there are six Jallens in our rules, holding the door for every horror on the internet.")
-        g.say("Eddie Chaplin", "Three nest in the DMZ. Three hide in the Core Data Center, north-east over the bridge. I have signed you in. Remove them all.")
-        g.say("Eddie Chaplin", "Find Polly first, at the help desk in the south-east. And do be patient with Engineering. I haven't managed it, but do try.")
-        g.say("Eddie Chaplin", "I'll report your progress to DHA Leadership. They take SUCH an interest in which rules you close.")
+        g.say("Eddy Chapstick", "Ahh, {me}. Sit. No, there are no chairs, we lost them in the reorg.")
+        g.say("Eddy Chapstick", "In my day a firewall denied everything, and we were grateful. Now there are six Jallens in our rules, holding the door for every horror on the internet.")
+        g.say("Eddy Chapstick", "Three nest in the DMZ. Three hide in the Core Data Center, north-east over the bridge. I have signed you in. Remove them all.")
+        g.say("Eddy Chapstick", "Find Polly first, at the help desk in the south-east. And do be patient with Engineering. I haven't managed it, but do try.")
+        g.say("Eddy Chapstick", "I'll report your progress to BHA Leadership. They take SUCH an interest in which rules you close.")
         g.say("", "Received 3 Coffees.")
         return
     }
     if left > 0 {
-        g.say("Eddie Chaplin", if left == 1 { "One Jallen left. A rule is only as good as the rule above it, {me}." } else { "$left Jallens remain. Remember: the wise packet knows its destination. The Jallen says 'any'." })
-        if left < 5 { g.say("Eddie Chaplin", "Odd thing. Leadership wrote back in four seconds and asked for the exact rule numbers. So thorough!") }
+        g.say("Eddy Chapstick", if left == 1 { "One Jallen left. A rule is only as good as the rule above it, {me}." } else { "$left Jallens remain. Remember: the wise packet knows its destination. The Jallen says 'any'." })
+        if left < 5 { g.say("Eddy Chapstick", "Odd thing. Leadership wrote back in four seconds and asked for the exact rule numbers. So thorough!") }
         return
     }
     if !g.briefed {
         g.briefed = true
-        g.say("Eddie Chaplin", "All six! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
-        g.say("Eddie Chaplin", "Leadership wants to congratulate you in person. They were strangely quiet about it.")
-        g.say("Eddie Chaplin", "Headquarters is the building right behind me. Back up your config first, {me}. Call it an old engineer's habit.")
+        g.say("Eddy Chapstick", "All six! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
+        g.say("Eddy Chapstick", "Leadership wants to congratulate you in person. They were strangely quiet about it.")
+        g.say("Eddy Chapstick", "Headquarters is the building right behind me. Back up your config first, {me}. Call it an old engineer's habit.")
         return
     }
-    g.say("Eddie Chaplin", if g.won { "Implicit deny, {me}. The most beautiful words in the language." } else { "The door to Headquarters is just behind me. Shall we?" })
+    g.say("Eddy Chapstick", if g.won { "Implicit deny, {me}. The most beautiful words in the language." } else { "The door to Headquarters is just behind me. Shall we?" })
 }
 
 priv fn Game.open_chest(mut g: Game, i: u64) {
@@ -697,7 +712,7 @@ priv fn Game.menu_press(mut g: Game, b: Button) {
         if b != .Ok { return }
         match g.cursor {
             0 => { g.depth = 1; g.sub = 0; g.note = "" }
-            1 => { g.want_save = true; g.note = "Config saved. (write memory)" }
+            1 => if g.hardcore { g.note = "Engineering says saving is on the roadmap." } else { g.want_save = true; g.note = "Config saved. (write memory)" }
             _ => g.scene = .World
         }
     } else if g.depth == 1 {

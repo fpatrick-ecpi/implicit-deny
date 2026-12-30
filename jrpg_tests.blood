@@ -40,7 +40,7 @@ test "trees stop the hero and paths do not" {
     assert g.x > 1
 }
 
-test "the data center stays shut until Eddie signs you in" {
+test "the data center stays shut until Eddy signs you in" {
     let g = ready()
     g.go(FIELD, 24, 3)
     run_ticks(mut g, 80, .Some(.Up))
@@ -316,4 +316,23 @@ test "iSupport hits twice and Automation refills" {
     a.start_battle([make_foe(SLIME)], false)
     run_ticks(mut a, 70, .None)
     assert a.party[0].mp == 7
+}
+
+test "hardcore never saves, even after starting over" {
+    let g = Game.new(3)
+    g.hardcore = true
+    g.scene = .Menu
+    g.cursor = 1
+    g.press(.Ok)
+    assert !g.want_save && g.note.len() > 0
+    g.go(TOWN, 13, 8)
+    g.fade = 0
+    g.scene = .World
+    g.face = .Up
+    g.press(.Ok)
+    assert g.scene == .Talk && !g.want_save
+    g.scene = .Ending
+    g.time = 100
+    g.press(.Ok)
+    assert g.scene == .Title && g.hardcore
 }

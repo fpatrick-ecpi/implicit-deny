@@ -1,0 +1,116 @@
+namespace jrpg.web
+
+// The browser version. A page of JavaScript holds one of these by its handle,
+// passes in keys, and gets back a picture and a sound to play. It is always
+// hardcore: nothing is saved, so the story has to be finished in one sitting.
+
+const NONE: u32 = 255
+
+pub struct Web { g: jrpg.Game, c: jrpg.Canvas, tap: Option<jrpg.Button> }
+
+priv fn button(n: u32) -> Option<jrpg.Button> {
+    match n { 1 => .Some(.Up), 2 => .Some(.Down), 3 => .Some(.Left), 4 => .Some(.Right), 5 => .Some(.Ok), 6 => .Some(.Back), _ => .None }
+}
+
+priv fn words(s: [u8]) -> str {
+    let bytes: Vec<u8> = []
+    for i in 0..s.len() { bytes.push(s[i]) }
+    (try std.text.from_utf8(bytes)).ok() ?? ""
+}
+
+@export("game_open")
+pub fn open(seed: u64, touch: u32) -> u64 {
+    let g = jrpg.Game.new(seed)
+    g.hardcore = true
+    g.touch = touch == 1
+    std.hot.box_new<Web>(Web { g, c: jrpg.Canvas.new(), tap: .None })
+}
+
+/// 1 while there is a run in progress that closing the page would lose.
+@export("game_running")
+pub fn running(h: u64) -> u32 {
+    std.hot.with_box<Web, u32>(h) { w => if w.g.scene is .Title | .Create | .Ending { 0u32 } else { 1u32 } }
+}
+
+/// A button went down. Returns the sound to play, or 255.
+@export("game_press")
+pub fn press(h: u64, n: u32, fresh: u32) -> u32 {
+    let .Some(b) = button(n) else { return NONE }
+    std.hot.with_box_mut<Web, u32>(h) { mut w =>
+        let cue = jrpg.press_cue(mut w.g, b)
+        if fresh == 1 && n < 5 && w.g.scene == .World { w.tap = .Some(b) }
+        cue.to_u32()
+    }
+}
+
+/// 1 while letters should be typed into the name.
+@export("game_typing")
+pub fn typing(h: u64) -> u32 { std.hot.with_box<Web, u32>(h) { w => if w.g.scene == .Create && w.g.cursor == 0 { 1u32 } else { 0u32 } } }
+
+@export("game_type")
+pub fn letter(h: u64, code: u32) {
+    if code < 33 || code > 126 { return }
+    let s = words([code.to_u8()])
+    let _ = std.hot.with_box_mut<Web, bool>(h) { mut w => w.g.type_letter(s); true }
+}
+
+/// One sixtieth of a second. `held` is the direction held down. Returns a battle sound, or 255.
+@export("game_tick")
+pub fn tick(h: u64, held: u32) -> u32 {
+    let hold = button(held)
+    std.hot.with_box_mut<Web, u32>(h) { mut w =>
+        let dir = if hold.is_some() { hold } else { w.tap }
+        let resting = w.g.stride == 0
+        w.g.tick(dir)
+        if w.g.scene != .World || (resting && w.g.stride > 0) || (resting && w.g.fade <= 14) { w.tap = .None }
+        let busy = w.g.scene == .Battle && w.g.battle.phase != .Won && w.g.battle.phase != .Lost
+        if busy && w.g.battle.fx.len() > 0 && w.g.battle.fx[0].age == 0 { jrpg.hit_cue(w.g.battle.fx[0]).to_u32() } else { NONE }
+    }
+}
+
+/// Which music should be playing; 100 and up is a one-off tune.
+@export("game_music")
+pub fn music(h: u64) -> u32 {
+    std.hot.with_box<Web, u32>(h) { w =>
+        if w.g.scene == .Battle && w.g.battle.phase == .Won { 100 + jrpg.VICTORY.to_u32() }
+        else if w.g.scene == .Battle && w.g.battle.phase == .Lost { 100 + jrpg.DEFEAT.to_u32() }
+        else { jrpg.theme(w.g).to_u32() }
+    }
+}
+
+/// Draw into 320 x 208 RGBA bytes.
+@export("game_draw")
+pub fn draw(h: u64, mut out: [u8]) {
+    let _ = std.hot.with_box_mut<Web, bool>(h) { mut w =>
+        jrpg.render(w.g, mut w.c)
+        for i in 0..jrpg.W * jrpg.H {
+            let p = w.c.px[i]
+            out[i * 4] = (p / 65536).to_u8()
+            out[i * 4 + 1] = (p / 256 % 256).to_u8()
+            out[i * 4 + 2] = (p % 256).to_u8()
+            out[i * 4 + 3] = 255
+        }
+        true
+    }
+}
+
+/// Fill `out` with a tune or effect at 24 kHz and return how many samples it has.
+@export("game_sound")
+pub fn sound(id: u32, mut out: [i16]) -> u32 {
+    let n = id.to_u64()
+    if n >= jrpg.CUES { return 0 }
+    let s = if n < jrpg.NAV { jrpg.score(n) } else { jrpg.effect(n) }
+    if s.len() > out.len() { return 0 }
+    for i in 0..s.len() { out[i] = s[i] }
+    s.len().to_u32()
+}
+
+/// Phones type the whole name at once.
+@export("game_name")
+pub fn set_name(h: u64, name: [u8]) {
+    let bytes: Vec<u8> = []
+    for i in 0..name.len() { if name[i] > 32 && name[i] < 127 && bytes.len() < 8 { bytes.push(name[i]) } }
+    let s = words(bytes.view_of())
+    if s.len() == 0 { return }
+    let _ = std.hot.with_box_mut<Web, bool>(h) { mut w => if w.g.scene == .Create { w.g.name = s.clone() }; true }
+}
