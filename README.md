@@ -8,7 +8,9 @@ This is a parody made for fun. The story, events and networks are fiction. It is
 
 ## Play
 
-You need a Mac with Apple silicon, macOS 15 or later, the Xcode Command Line Tools, and Blood 0.0.26.
+**In a browser, on a computer or phone:** [implicitdeny.felicitytries.com](https://implicitdeny.felicitytries.com). No saves, one sitting.
+
+**As a Mac app, with saves:** you need a Mac with Apple silicon, macOS 15 or later, the Xcode Command Line Tools, and Blood 0.0.26.
 
 ```sh
 ./make-app.sh
