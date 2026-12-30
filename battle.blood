@@ -8,6 +8,8 @@ pub fn Game.start_battle(mut g: Game, move foes: Vec<Foe>, boss: bool) {
     let b = Battle.empty()
     b.note = if boss { "BHA LEADERSHIP schedules a meeting. With VIOLENCE." } else if foes.len() > 1 { "Unauthorized traffic! They got in through ANY ANY!" } else { "${foe_name(foes[0].kind)} appears on the network!" }
     b.foes = move foes
+    // Daemon Ghoulsby has already been through the logs.
+    if g.daemon > 0 { for i in 0..b.foes.len() { if b.foes[i].kind >= JALLEN { b.foes[i].hp -= b.foes[i].max_hp / 5 } } }
     b.boss = boss
     b.wait = 60
     g.battle = move b
@@ -83,12 +85,13 @@ priv fn Game.meddle(mut g: Game) {
 pub fn Game.battle_press(mut g: Game, b: Button) {
     match g.battle.phase {
         .Command => {
-            g.battle.cursor = move_cursor(g.battle.cursor, b, 4)
+            g.battle.cursor = move_cursor(g.battle.cursor, b, if g.friends().len() > 0 { 5 } else { 4 })
             if b == .Ok {
                 match g.battle.cursor {
                     0 => g.aim_at_foes(.Attack)
                     1 => { g.battle.phase = .Skills; g.battle.list = 0 }
                     2 => { g.battle.phase = .Items; g.battle.list = 0 }
+                    4 => { g.battle.phase = .Summons; g.battle.list = 0 }
                     _ => g.give_order(.Run, 0)
                 }
             }
@@ -112,6 +115,15 @@ pub fn Game.battle_press(mut g: Game, b: Button) {
                     .OneAlly => { g.battle.pending = .Cast { id }; g.battle.phase = .PickAlly; g.battle.list = g.battle.turn }
                     _ => g.give_order(.Cast { id }, 0)
                 }
+            }
+        }
+        .Summons => {
+            let who = g.friends()
+            g.battle.list = move_cursor(g.battle.list, b, who.len())
+            if b == .Back { g.battle.phase = .Command }
+            if b == .Ok {
+                let id = who[g.battle.list]
+                if !g.is_called(id) { g.give_order(.Summon { id }, 0) }
             }
         }
         .Items => {
@@ -169,7 +181,7 @@ priv fn Game.foe_orders(mut g: Game) {
         if f.hp <= 0 { continue }
         let turns: u64 = if g.battle.enraged { 2 } else { 1 }
         for k in 0..turns {
-            let act: Act = if f.kind == KING && g.battle.round % 3 == 0 && k == 0 { .Wave } else if f.kind == JALLEN && g.battle.round % 3 == 2 && g.battle.foes.len() < 3 { .Permit } else { .Attack }
+            let act: Act = if f.kind >= KING && g.battle.round % 3 == 0 && k == 0 { .Wave } else if f.kind == JALLEN && g.battle.round % 3 == 2 && g.battle.foes.len() < 3 { .Permit } else { .Attack }
             let spd = f.spd * 4 + g.roll(12).to_i64() - k.to_i64() * 24
             let target = g.roll(g.party.len())
             g.battle.orders.push(Order { hero: false, who: i, act, target, spd })
@@ -312,12 +324,34 @@ priv fn Game.hero_acts(mut g: Game, o: Order) {
             }
         }
         .Run => {
+            if g.battle.foes[0].kind == ROBBS { g.battle.note = "Your transfer request has been DENIED."; return }
             if g.battle.boss { g.battle.note = "This meeting is mandatory. You cannot leave."; return }
             if g.roll(100) < 85 || (g.party[0].hp > 0 && g.party[0].job == FIREWALL) {
                 g.battle.note = "Ticket closed as 'user error'. You got away!"
                 g.battle.phase = .Fled
             } else {
                 g.battle.note = "The change board denied your escape!"
+            }
+        }
+        .Summon { id } => {
+            if g.battle.called[id] { return }
+            g.battle.called[id] = true
+            g.battle.wait = 130
+            let lv = g.party[0].lv
+            if id == 0 {
+                g.battle.note = "DAEMON GHOULSBY: kill -9. Restarted. Fixed. Anything else?"
+                for i in live { let _ = g.hurt_foe(i, 40 + lv * 12, .Thunder, false) }
+                for i in 0..g.party.len() { let n = g.party[i].max_hp / 2; g.heal(i, n) }
+            } else {
+                g.battle.note = "SPENCER HEAVEN runs one playbook. ALL your problems are automated!"
+                for i in live { let _ = g.hurt_foe(i, 60 + lv * 18, .Holy, false) }
+                for i in 0..g.party.len() {
+                    // Even the fallen get redeployed.
+                    if g.party[i].hp <= 0 { g.party[i].hp = 1 }
+                    let n = g.party[i].max_hp
+                    g.heal(i, n)
+                    g.party[i].mp = g.party[i].max_mp
+                }
             }
         }
         .Wave | .Permit => {}
@@ -329,7 +363,7 @@ priv fn Game.foe_acts(mut g: Game, o: Order) {
     if f.hp <= 0 { return }
     g.battle.wait = HIT_TIME
     if o.act == .Wave {
-        g.battle.note = "Leadership unleashes REPLY ALL!"
+        g.battle.note = if f.kind == SOLUTION { "SCOPE CREEP! It gets bigger and lands on everyone!" } else if f.kind == ROBBS { "Jon Robsalot announces a REORG! Everybody moves!" } else { "Leadership unleashes REPLY ALL!" }
         g.battle.wait = HIT_TIME + 14
         for i in 0..g.party.len() {
             if g.party[i].hp > 0 { g.hurt_hero(i, f.atk * 2 / 3 - g.party[i].def / 2, .Dark) }
@@ -392,11 +426,14 @@ priv fn Game.win(mut g: Game) {
 
 priv fn Game.leave_won(mut g: Game) {
     let boss = g.battle.boss
+    let kind = g.battle.foes[0].kind
     if g.battle.rule < JALLENS { g.gone[g.battle.rule] = true }
     g.battle = Battle.empty()
     g.scene = .World
     g.fade = 20
     g.calm = 4
+    if kind == SOLUTION { g.beat_doom = true; g.doom_leaves(); return }
+    if kind == ROBBS { g.beat_robbs = true; g.robbs_leaves(); return }
     if !boss { return }
     g.won = true
     g.lines.clear()

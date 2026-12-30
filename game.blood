@@ -12,13 +12,13 @@ pub enum Scene { Title, Create, Quiz, World, Talk, Menu, Shop, Battle, Ending }
 pub struct Line { who: str, text: str }
 
 @derive(Copy, Eq)
-pub enum After { Nothing, FightKing, Finish, OpenShop, OpenQuiz, FightJallen, EnterHq }
+pub enum After { Nothing, FightKing, FightDoom, FightRobbs, Finish, OpenShop, OpenQuiz, FightJallen, EnterHq }
 
 @derive(Copy, Eq)
-pub enum Phase { Intro, Command, Skills, Items, PickFoe, PickAlly, Acting, Won, Lost, Fled }
+pub enum Phase { Intro, Command, Skills, Items, PickFoe, PickAlly, Summons, Acting, Won, Lost, Fled }
 
 @derive(Copy, Eq)
-pub enum Act { Attack, Cast { id: u64 }, Use { id: u64 }, Run, Wave, Permit }
+pub enum Act { Attack, Cast { id: u64 }, Use { id: u64 }, Summon { id: u64 }, Run, Wave, Permit }
 
 @derive(Copy)
 pub struct Order { hero: bool, who: u64, act: Act, target: u64, spd: i64 }
@@ -51,13 +51,15 @@ pub struct Battle {
     round: u64
     /// Which Jallen this is, or 99 for an ordinary fight.
     rule: u64
+    /// Who has already been summoned in this fight.
+    called: Vec<bool>
 }
 
 pub fn Battle.empty() -> Battle {
     Battle {
         foes: [], phase: .Intro, boss: false, turn: 0, cursor: 0, list: 0, pending: .Attack
         orders: [], next: 0, wait: 0, actor: .None, note: "", spoils: [], pops: [], fx: []
-        enraged: false, round: 0, rule: 99
+        enraged: false, round: 0, rule: 99, called: [false, false]
     }
 }
 
@@ -114,6 +116,12 @@ pub struct Game {
     pete: u64
     felicity: u64
     steve: u64
+    /// How many times the hero has visited Daemon Ghoulsby.
+    daemon: u64
+    /// And Spencer Heaven.
+    spencer: u64
+    beat_doom: bool
+    beat_robbs: bool
     want_save: bool
     want_load: bool
 }
@@ -130,6 +138,7 @@ pub fn Game.new(seed: u64) -> Game {
         cursor: 0, sub: 0, depth: 0, note: "", fade: 0, banner: 0, battle: Battle.empty()
         seed: seed % 2147483646 + 1, time: 0, name: "Jesse", hair: BALD, skin: 1, shirt: 0, job: 0
         gone: Vec.filled<bool>(JALLENS, false), target: 0, briefed: false, quiz: 0, pete: 0, felicity: 0, steve: 0
+        daemon: 0, spencer: 0, beat_doom: false, beat_robbs: false
         has_save: false, hardcore: false, touch: false, played: 0, want_save: false, want_load: false
     }
 }
@@ -168,6 +177,22 @@ fn Game.say(mut g: Game, who: str, text: str) {
     g.scene = .Talk
 }
 
+/// Everyone the hero can summon: 0 Daemon Ghoulsby, 1 Spencer Heaven.
+pub fn Game.friends(g: Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if g.daemon > 0 { out.push(0) }
+    if g.spencer > 0 { out.push(1) }
+    out
+}
+
+pub fn friend_name(id: u64) -> str { if id == 0 { "Daemon Ghoulsby" } else { "Spencer Heaven" } }
+
+/// Whether this friend has been called, or is about to be.
+pub fn Game.is_called(g: Game, id: u64) -> bool {
+    for o in g.battle.orders { if o.hero && o.act == (.Summon { id }) { return true } }
+    g.battle.called[id]
+}
+
 pub fn Game.who(g: Game, kind: u64) -> str { if kind == 0 { g.name.clone() } else { hero_name(kind) } }
 
 pub fn Game.jallens_left(g: Game) -> u64 {
@@ -193,6 +218,8 @@ pub fn Game.npc_shown(g: Game, n: Npc) -> bool {
     if n.map != g.map { return false }
     if n.id == 4 { return g.party.len() < 3 }
     if n.id == 6 { return !g.won }
+    if n.id == 20 { return !g.beat_doom }
+    if n.id == 21 { return g.briefed && !g.beat_robbs }
     if n.id >= 10 && n.id < 16 { return !g.gone[n.id - 10] }
     true
 }
@@ -289,6 +316,10 @@ priv fn Game.arrive(mut g: Game) {
     if g.map == FIELD && g.y == 1 { g.go(TOWN, 11, 15); g.face = .Up; return }
     if g.map == FIELD && t == 'O' { g.go(CAVE, 13, 17); g.face = .Up; return }
     if g.map == HQ && t == 'E' { g.go(TOWN, 19, 5); g.face = .Down; return }
+    if g.map == CAVE && t == 'Z' { g.go(LAIR, 9, 9); g.face = .Up; return }
+    if g.map == FIELD && t == 'Y' { g.go(HEAVEN, 9, 9); g.face = .Up; return }
+    if g.map == HEAVEN && t == 'V' { g.go(FIELD, 30, 5); g.face = .Down; return }
+    if g.map == LAIR && t == 'O' { g.go(CAVE, 13, 17); g.face = .Left; return }
     if g.map == CAVE && t == 'O' { g.go(FIELD, 24, 3); g.face = .Down; return }
     if g.calm > 0 { g.calm -= 1; return }
     let wild = t == ',' || (g.map == CAVE && t == 'c' && g.y > 5)
@@ -442,6 +473,8 @@ priv fn Game.talk_press(mut g: Game) {
             g.battle.rule = i
             g.battle.note = "A wild JALLEN permits itself in!"
         }
+        .FightDoom => { g.start_battle([make_foe(SOLUTION)], false); g.battle.note = "THE SOLUTION assembles itself out of requirements!" }
+        .FightRobbs => { g.start_battle([make_foe(ROBBS)], false); g.battle.note = "JON ROBSALOT, final boss of Engineering, wants NetOps!" }
         .FightKing => g.start_battle([make_foe(KING)], true)
         .Finish => { g.scene = .Ending; g.time = 0 }
     }
@@ -488,6 +521,11 @@ priv fn Game.interact(mut g: Game) {
         8 => g.talk_felicity()
         9 => g.talk_pete()
         17 => g.talk_steve()
+        18 => g.talk_daemon()
+        19 => g.say("Penguin", if g.roll(2) == 0 { "The penguin looks at you. It only accepts patches." } else { "The penguin has an uptime of 4,017 days. It is very proud." })
+        20 => g.meet_doom()
+        22 => g.talk_spencer()
+        21 => g.meet_robbs()
         16 => {
             g.say("Engineering", "I moved the road signs. It's a cleaner design.")
             g.say("{me}", "There were no road signs.")
@@ -512,7 +550,8 @@ priv fn Game.interact(mut g: Game) {
 }
 
 priv fn Game.engineering(mut g: Game) {
-    match g.roll(4) {
+    match g.roll(5) {
+        3 => g.say("Engineering", if g.beat_robbs { "Jon Robsalot is on leave. He took the org chart with him." } else { "Jon Robsalot says NetOps will be ours by Q3. Don't tell Eddy! ...I already told Eddy." })
         0 => g.say("Engineering", "I renamed every switch after a kind of cheese. The spreadsheet? No, I didn't update the spreadsheet.")
         1 => g.say("Engineering", "Your outage window is approved! 3 a.m. Sunday. It's also last Sunday.")
         2 => g.say("Engineering", "I need a diagram. In a format I haven't told you yet. By noon.")
@@ -555,7 +594,8 @@ priv fn Game.talk_pete(mut g: Game) {
     g.pete += 1
     g.say("Re-Pete", if n % 2 == 0 { "Oh, hi! Have we met? I'm Re-Pete! I'm an imp!" } else { "A new face! Hello! I'm Re-Pete! First time here?" })
     if n > 0 { g.say("{me}", if n % 3 == 0 { "Re-Pete. We spoke a minute ago." } else { "Re-Pete, we do this every single time." }) }
-    match n % 5 {
+    match n % 6 {
+        4 => g.say("Re-Pete", "A very important man lives behind a server rack that isn't there! He fixes everything! Or was that a sandwich?")
         0 => g.say("Re-Pete", "Very important: the Jallens are ALL in the north. Never go south.")
         1 => g.say("Re-Pete", "Very important: the Jallens are ALL in the south. Who told you north? What an idiot.")
         2 => g.say("Re-Pete", "Jallens? Never heard of them. Lovely name. Is it Dutch?")
@@ -584,7 +624,7 @@ priv fn Game.talk_steve(mut g: Game) {
     match n % 6 {
         1 => g.say("Stevenimbus", "Great news! We've gone serverless! I threw all the servers in a dumpster. ...Why are you making that face?")
         2 => g.say("Stevenimbus", "I moved everything to the cloud, and then it RAINED. Do we have a backup? Is a backup a kind of umbrella?")
-        3 => g.say("Stevenimbus", "We're multi-cloud now. I counted three of them this morning. One looked like a duck.")
+        3 => g.say("Stevenimbus", "We're multi-cloud now. I counted three of them this morning. One had a man named Spencer on top. I told him to get down. He automated me.")
         4 => g.say("Stevenimbus", "The monthly bill is four million dollars. I left one very small computer on. Its name is 'test'.")
         5 => g.say("Stevenimbus", "I put all the files in a bucket and left it public. It's a bucket! Buckets are open at the top!")
         _ => {
@@ -592,6 +632,105 @@ priv fn Game.talk_steve(mut g: Game) {
             g.say("Sudo", "{me}, hold me back.")
         }
     }
+}
+
+/// Daemon Ghoulsby fixes Linux, Splunk, and most of everything else.
+priv fn Game.talk_daemon(mut g: Game) {
+    let n = g.daemon
+    g.daemon += 1
+    g.rest()
+    if n == 0 {
+        g.say("Daemon Ghoulsby", "Oh, hey. You found the rack that isn't there. I'm Daemon Ghoulsby. I run quietly in the background and things work.")
+        g.say("Sudo", "{me}. That's HIM. The one everybody calls. He's the most valuable person in the whole building!")
+        g.say("{me}", "The syslog server is full, Splunk stopped indexing, and somebody ran chmod 777 on everything.")
+        g.say("Daemon Ghoulsby", "Yeah, I fixed those while you were walking over. It was a full /var, a dead forwarder, and Felicity.")
+        for i in 0..g.party.len() { level_up(mut g.party[i]) }
+        g.rest()
+        g.items[ETHER] += 3
+        g.say("", "Daemon Ghoulsby gave you sudo rights! The whole team gains a level, is fully healed, and gets 3 Energy Drinks.")
+        g.say("Daemon Ghoulsby", "I also built you a Splunk alert. Every Jallen and every boss now starts the fight with a fifth of their health gone.")
+        g.say("", "You can now SUMMON Daemon Ghoulsby, once in every battle!")
+    } else {
+        match n % 7 {
+            1 => { g.say("{me}", "The server says 'permission denied'."); g.say("Daemon Ghoulsby", "It was SELinux. It's always SELinux. I fixed the label. No, we don't turn it off.") }
+            2 => { g.say("{me}", "My Splunk search has been running since Tuesday."); g.say("Daemon Ghoulsby", "You searched index=* over All Time. Here, one index, last 15 minutes. Done. It found the problem, too.") }
+            3 => { g.say("{me}", "I'm stuck in vi. I've been in here for an hour."); g.say("Daemon Ghoulsby", "Escape, colon, q, exclamation point. You're free. You're safe now.") }
+            4 => { g.say("{me}", "The disk is full, but there are no files!"); g.say("Daemon Ghoulsby", "A deleted log that's still open. I restarted the service. You have 400 gigs back.") }
+            5 => { g.say("{me}", "Stevenimbus put Splunk in the cloud."); g.say("Daemon Ghoulsby", "I know. I put it back. He thinks it's still up there. Let him have this.") }
+            6 => { g.say("{me}", "A cron job runs every night and nobody knows why."); g.say("Daemon Ghoulsby", "That one's mine. It's been holding this place together since 2011. Please don't touch it.") }
+            _ => { g.say("{me}", "Nothing's broken. I just came to say thanks."); g.say("Daemon Ghoulsby", "...Nobody's ever opened that ticket before. Closing it as 'resolved'. Thanks, {me}.") }
+        }
+        g.say("", "Fixed! HP and bandwidth fully restored.")
+    }
+    let dmz: u64 = 0
+    let core: u64 = 0
+    for i in 0..JALLENS { if !g.gone[i] { if i < 3 { dmz += 1 } else { core += 1 } } }
+    g.say("Daemon Ghoulsby", if dmz + core > 0 { "Splunk says: $dmz in the DMZ and $core in the Core Data Center. That's every Jallen left." } else if !g.won { "Splunk says zero Jallens. I ran it twice, because it was so pretty. Go see Eddy." } else { "All green, and this time it's real." })
+}
+
+/// Spencer Heaven has automated everything, including this comment.
+priv fn Game.talk_spencer(mut g: Game) {
+    let n = g.spencer
+    g.spencer += 1
+    g.rest()
+    if n == 0 {
+        g.say("", "The fire doesn't burn. Behind it, a golden stairway goes up and up. Every step was deployed by a pipeline.")
+        g.say("Spencer Heaven", "Welcome, {me}. I am Spencer Heaven. I automated my job in 2019. Then I automated yours. You're welcome.")
+        g.say("Sudo", "{me}... he has no keyboard. The YAML just APPEARS.")
+        g.say("{me}", "Can you fix our 47 tickets, the backups, and the thing with the VLANs?")
+        g.say("Spencer Heaven", "I did it while you were saying 'can'. It's idempotent. You could ask me again and nothing bad would happen.")
+        g.gold += 100
+        g.say("", "Spencer Heaven automated your budget! Received 100 dollars. HP and bandwidth fully restored.")
+        g.say("Spencer Heaven", "If a problem is too big, call my name. I have a playbook for it. I have a playbook for everything.")
+        g.say("", "You can now SUMMON Spencer Heaven, once in every battle!")
+        return
+    }
+    match n % 5 {
+        1 => { g.say("{me}", "Something new broke."); g.say("Spencer Heaven", "I know. I fixed it on Thursday.") }
+        2 => { g.say("{me}", "How do I get as good as you?"); g.say("Spencer Heaven", "Do a thing twice. Get annoyed. Never do it again.") }
+        3 => { g.say("{me}", "Engineering changed 4,000 VLANs by hand."); g.say("Spencer Heaven", "One loop. Four seconds. They're back. Engineering will think it was their idea.") }
+        4 => { g.say("{me}", "Do you know Daemon Ghoulsby?"); g.say("Spencer Heaven", "He keeps it running. I keep it from needing him. We have lunch. The lunch is scheduled by cron.") }
+        _ => g.say("Spencer Heaven", "I've automated saying hello. Hello. That was the script.")
+    }
+    g.say("", "All your problems were automated away. HP and bandwidth fully restored.")
+}
+
+/// Doom Hines would like something difficult, by Friday.
+priv fn Game.meet_doom(mut g: Game) {
+    g.say("Doom Hines", "HALT! I am DOOM HINES! Nobody enters the data center until I get my SOLUTION!")
+    g.say("{me}", "What do you need?")
+    g.say("Doom Hines", "Zero downtime. Zero budget. Zero trust, but everyone gets access. One pane of glass. On paper. By FRIDAY.")
+    g.say("Sudo", "That's not a solution, that's a curse.")
+    if g.daemon == 0 { g.say("Sudo", "Hey, {me}... does the rack on our right look strange to you? It's got a little blinking cursor.") }
+    g.say("Doom Hines", "Too difficult? I had a vendor draw it on a whiteboard. It's ALIVE now. SOLUTION! ATTACK!")
+    g.after = .FightDoom
+}
+
+pub fn Game.doom_leaves(mut g: Game) {
+    g.clear_talk()
+    g.say("Doom Hines", "You beat my Solution! Fine. It's good. But could it be a completely different one?")
+    g.say("{me}", "No.")
+    g.say("Doom Hines", "Then I'm ESCALATING! Jon Robsalot will hear about this! He'll put your whole team in a SWIMLANE!")
+    g.say("", "Doom Hines left to schedule a follow-up. The way into the data center is open!")
+}
+
+/// Jon Robsalot, the final boss of Engineering.
+priv fn Game.meet_robbs(mut g: Game) {
+    g.say("Jon Robsalot", "{me}! Perfect timing. I'm Jon Robsalot, head of Engineering. As of this slide, I'm also head of NetOps.")
+    g.say("Eddy Chapstick", "NetOps is MY team, Jon. You can't just take it.")
+    g.say("Jon Robsalot", "I robbed the help desk. I robbed the storage team. I robbed a bakery once, by accident. NetOps is next!")
+    g.say("{me}", "Eddy runs NetOps. Your change request is denied.")
+    g.say("Jon Robsalot", "Then we'll settle this the Engineering way. IN PRODUCTION!")
+    g.after = .FightRobbs
+}
+
+pub fn Game.robbs_leaves(mut g: Game) {
+    g.clear_talk()
+    g.say("Jon Robsalot", "Impossible... it worked... in the lab...")
+    g.say("Eddy Chapstick", "NetOps stays with NetOps. Thank you, {me}. In thirty years, nobody has ever defended my team.")
+    g.say("Engineering", "So is the takeover cancelled? Or is it on the roadmap?")
+    g.say("Felicity", "I DEFENDED THE TEAM TOO! I HID HIS LAPTOP! IT WAS MY LAPTOP!")
+    g.say("", "The door to Headquarters is clear!")
 }
 
 priv fn Game.hq_door(mut g: Game) {
@@ -611,6 +750,7 @@ priv fn Game.the_twist(mut g: Game) {
     g.say("Leadership", "Hm. Scroll down. Read the 'Approved by' line.")
     g.say("{me}", "...'Approved by: BHA Leadership.' Rule 12. Rule 47. Rule 1. It's... all of them. It was YOU?")
     g.say("Leadership", "Firewalls block things. Blocked things make tickets. Tickets turn our slide RED. But PERMIT ANY? Everything is GREEN, {me}. So very green.")
+    g.say("Leadership", "And who do you think approved Jon Robsalot's takeover? NetOps kept saying no. Engineering never says no. They just say 'roadmap'.")
     g.say("Eddy Chapstick", "My reports... I told you where every closed rule was. And you used them to put the Jallens BACK.")
     g.say("Leadership", "And we thank you for your service, Eddy. Please see the attached certificate.")
     g.say("Eddy Chapstick", "I can't unsend those reports. But I kept the audit logs. ALL the audit logs. {me}, take these. And finish it.")
@@ -618,6 +758,7 @@ priv fn Game.the_twist(mut g: Game) {
     g.items[POTION] += 3
     g.items[ETHER] += 2
     g.say("", "Eddy's audit logs restore the whole team! Received 3 Coffees and 2 Energy Drinks.")
+    if g.daemon > 0 { g.say("Daemon Ghoulsby", "Hey {me}, I'm on the bridge line. I ran kill -9 on their dashboard. That's a fifth of their health gone. Go get them.") }
     g.say("{me}", "Leadership? Your request has been reviewed. Implicit. Deny.")
     g.after = .FightKing
 }
@@ -641,6 +782,7 @@ priv fn Game.eddie(mut g: Game) {
         g.met_elder = true
         g.items[POTION] += 3
         g.say("Eddy Chapstick", "Ahh, {me}. Sit. No, there are no chairs, we lost them in the reorg.")
+        g.say("Eddy Chapstick", "I run NetOps, for now. Engineering has wanted my team for years. A man named Jon Robsalot keeps measuring my office.")
         g.say("Eddy Chapstick", "In my day a firewall denied everything, and we were grateful. Now there are six Jallens in our rules, holding the door for every horror on the internet.")
         g.say("Eddy Chapstick", "Three nest in the DMZ. Three hide in the Core Data Center, north-east over the bridge. I have signed you in. Remove them all.")
         g.say("Eddy Chapstick", "Find Polly first, at the help desk in the south-east. And do be patient with Engineering. I haven't managed it, but do try.")
@@ -657,6 +799,7 @@ priv fn Game.eddie(mut g: Game) {
         g.briefed = true
         g.say("Eddy Chapstick", "All six! In thirty years I have never seen a clean rule base. Forgive me. I have something in my eye. It is joy.")
         g.say("Eddy Chapstick", "Leadership wants to congratulate you in person. They were strangely quiet about it.")
+        g.say("Eddy Chapstick", "One problem. Jon Robsalot is standing in front of the door. He says NetOps belongs to Engineering now. Please do something about that.")
         g.say("Eddy Chapstick", "Headquarters is the building right behind me. Back up your config first, {me}. Call it an old engineer's habit.")
         return
     }

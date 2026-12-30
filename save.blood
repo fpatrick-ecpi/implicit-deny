@@ -18,6 +18,11 @@ pub fn pack(g: Game) -> str {
     for h in g.party {
         for v in [h.lv, h.xp, h.hp, h.max_hp, h.mp, h.max_mp, h.atk, h.def, h.mag, h.spd] { n.push(v) }
     }
+    // Added later; older saves end before this.
+    n.push(g.daemon.to_i64())
+    n.push(flag(g.beat_doom))
+    n.push(flag(g.beat_robbs))
+    n.push(g.spencer.to_i64())
     let out = ""
     for v in n { out.push("$v ") }
     out
@@ -37,7 +42,8 @@ pub fn unpack(text: str) -> Option<Game> {
     if n[0] != 2 { return .None }
     for i in 0..n.len() { if n[i] < 0 { return .None } }
     let count = n[head].to_u64()
-    if count < 2 || count > 3 || n.len() != head + 1 + count * 10 || n[6] > 3 { return .None }
+    let end = head + 1 + count * 10
+    if count < 2 || count > 3 || (n.len() != end && n.len() != end + 4) || n[6] > 5 { return .None }
     let g = Game.new(n[9].to_u64())
     g.seed = std.num.clamp(n[9], 1, 2147483646).to_u64()
     g.gold = n[1]
@@ -77,6 +83,12 @@ pub fn unpack(text: str) -> Option<Game> {
             kind: k, lv: n[at], xp: n[at + 1], hp: n[at + 2], max_hp: n[at + 3], mp: n[at + 4]
             max_mp: n[at + 5], atk: n[at + 6], def: n[at + 7], mag: n[at + 8], spd: n[at + 9]
         })
+    }
+    if n.len() > end {
+        g.daemon = n[end].to_u64()
+        g.beat_doom = n[end + 1] == 1
+        g.beat_robbs = n[end + 2] == 1
+        g.spencer = n[end + 3].to_u64()
     }
     g.scene = .World
     g.has_save = true

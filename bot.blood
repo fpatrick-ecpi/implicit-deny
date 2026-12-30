@@ -47,6 +47,7 @@ priv fn goal(g: jrpg.Game) -> Goal {
     for h in g.party { hp += h.hp; full += h.max_hp }
     if g.map == jrpg.HQ { return Goal { map: jrpg.HQ, x: 9, y: 2, touch: true } }
     let disk = if g.map == jrpg.CAVE { Goal { map: jrpg.CAVE, x: 9, y: 8, touch: true } } else { Goal { map: jrpg.TOWN, x: 13, y: 7, touch: true } }
+    if g.map == jrpg.CAVE && !g.beat_doom { return Goal { map: jrpg.CAVE, x: 13, y: 16, touch: true } }
     if hp * 100 < full * 50 { return disk }
     if !g.met_elder { return Goal { map: jrpg.TOWN, x: 20, y: 7, touch: true } }
     if g.quiz < 3 && g.map == jrpg.TOWN { return Goal { map: jrpg.TOWN, x: 8, y: 13, touch: true } }
@@ -56,6 +57,7 @@ priv fn goal(g: jrpg.Game) -> Goal {
         if n.id >= 10 && n.id < 16 && !g.gone[n.id - 10] { return Goal { map: n.map, x: n.x, y: n.y, touch: true } }
     }
     if !g.briefed { return Goal { map: jrpg.TOWN, x: 20, y: 7, touch: true } }
+    if !g.beat_robbs { return Goal { map: jrpg.TOWN, x: 19, y: 5, touch: true } }
     Goal { map: jrpg.TOWN, x: 19, y: 4, touch: true }
 }
 

@@ -154,10 +154,13 @@ fn draw_ending(g: Game, mut c: Canvas) {
     if g.hardcore { c.text_mid(180, "HARDCORE: cleared in one shift, ${g.played / 3600} minutes.", RED) }
     c.text_mid(112, "Felicity is still yelling. Happily, this time.", 0xffb090)
     c.text_mid(124, "Stevenimbus is looking for the cloud. Re-Pete is new here.", 0xa8d0ff)
-    let cast: [u64; 7] = [0, 1, 2, 3, 6, 14, 15]
+    let cast: Vec<u64> = [0, 1, 2, 3, 6, 14, 15]
+    if g.daemon > 0 { cast.push(17) }
+    if g.spencer > 0 { cast.push(20) }
+    let from = 160 - cast.len().to_i64() * 15 + 9
     for i in 0..cast.len() {
         let hop = if (g.time / 12 + i) % 4 == 0 { 3 } else { 0 }
-        draw_look(g, mut c, cast[i], 62 + i.to_i64() * 30, 150 - hop)
+        draw_look(g, mut c, cast[i], from + i.to_i64() * 30, 150 - hop)
     }
     if g.time > 60 { c.text_mid(194, "Press ${ok_key(g)} to return to the title", 0xd3badb) }
 }
@@ -179,7 +182,49 @@ fn draw_look(g: Game, mut c: Canvas, look: u64, x: i64, y: i64) {
         for i in 0..3i64 { c.fill(x + 2 + i * 3, up - 5, 2, 2, GOLD) }
         return
     }
+    if look == 19 {
+        // A penguin of few words.
+        let lean = (g.time / 40 % 2).to_i64()
+        c.tint(x, y + 13, 12, 3, 0x05060f, 110)
+        c.fill(x + 2, y + 2, 8, 11, 0x15121e)
+        c.fill(x + 1, y + 5 + lean, 10, 5, 0x15121e)
+        c.fill(x + 3, y + 6, 6, 6, 0xf4f8ff)
+        c.fill(x + 3, y + 3, 2, 2, 0xffffff)
+        c.fill(x + 7, y + 3, 2, 2, 0xffffff)
+        c.dot(x + 4, y + 4, 0x15121e)
+        c.dot(x + 7, y + 4, 0x15121e)
+        c.fill(x + 5, y + 5, 2, 1, 0xf2a030)
+        c.fill(x + 2, y + 13, 3, 1, 0xf2a030)
+        c.fill(x + 7, y + 13, 3, 1, 0xf2a030)
+        return
+    }
+    if look == 20 {
+        // Halo, glow and small, tasteful wings.
+        c.tint(x - 6, y - 6, 24, 24, 0xffd24a, (50 + g.time / 12 % 5 * 14).to_u32())
+        let flap = (g.time / 16 % 2).to_i64()
+        for i in 0..4i64 {
+            c.fill(x - 2 - i, y + 7 - i + flap, 2, 5, 0xffffff)
+            c.fill(x + 12 + i, y + 7 - i + flap, 2, 5, 0xffffff)
+        }
+        c.fill(x + 1, y - 5, 10, 1, 0xffe27a)
+        c.fill(x, y - 4, 1, 1, 0xffe27a)
+        c.fill(x + 11, y - 4, 1, 1, 0xffe27a)
+        c.fill(x + 1, y - 3, 10, 1, 0xe0a830)
+    }
+    if look == 16 {
+        // Doom Hines brings his own ominous lighting, and a cape.
+        c.tint(x - 5, y - 5, 22, 22, 0xb01030, (40 + g.time / 10 % 5 * 12).to_u32())
+        c.fill(x - 1, y + 7, 14, 8, 0x8a1428)
+    }
+    if look == 17 { c.tint(x - 5, y - 4, 22, 21, 0x40ff90, (30 + g.time / 14 % 4 * 10).to_u32()) }
     draw_person(mut c, look, x, y, .Down, 0)
+    if look == 16 { c.fill(x + 2, y + 5, 3, 1, RED); c.fill(x + 7, y + 5, 3, 1, RED) }
+    if look == 17 {
+        c.fill(x + 13, y - 6, 9, 7, 0x0c140f)
+        let _ = c.text(x + 14, y - 7, "$$", 0x7ee89a)
+        if g.time / 20 % 2 == 0 { c.fill(x + 19, y - 1, 2, 1, 0x7ee89a) }
+    }
+    if look == 18 { c.fill(x, y - 1, 12, 3, 0xf2c02e); c.fill(x - 1, y + 2, 14, 1, 0xb8861a); c.fill(x + 4, y - 2, 4, 1, 0xffe48a) }
     if look == 14 {
         for i in 0..2i64 { c.fill(x + 1 + i * 8, y - 4, 2, 4, 0xe8b83c); c.dot(x + 1 + i * 9, y - 5, 0xe8b83c) }
         c.fill(x + 11, y + 9 - (g.time / 14 % 2).to_i64(), 4, 1, 0x8a3a9a)
@@ -208,6 +253,36 @@ fn draw_tile(g: Game, mut c: Canvas, t: u8, tx: i64, ty: i64, x: i64, y: i64) {
     let v = speck(tx, ty, 100)
     let time = g.time.to_i64()
     match t {
+        'Z' => {
+            // Almost a wall. A small green prompt gives it away.
+            c.fill(x, y, 16, 16, 0x1c1a2c)
+            c.fill(x + 1, y + 1, 14, 15, 0x211f34)
+            c.fill(x + 3, y + 6, 1, 1, 0x3aa860)
+            c.fill(x + 4, y + 7, 1, 1, 0x3aa860)
+            c.fill(x + 3, y + 8, 1, 1, 0x3aa860)
+            if time / 30 % 2 == 0 { c.fill(x + 7, y + 9, 5, 1, 0x7ee89a) }
+            return
+        }
+        'k' | 'K' | 'V' => {
+            // Clouds above, more clouds below.
+            c.fill(x, y, 16, 16, mix(0x5aa4e8, 0xffd9a8, (ty * 16).to_u32()))
+            if t == 'K' {
+                let drift = (time / 20 + v * 3) % 40
+                if v % 6 == 0 && drift < 14 { c.tint(x + drift - 4, y + 7, 9, 3, 0xffffff, 120) }
+                return
+            }
+            c.fill(x, y, 16, 16, 0xf6f9ff)
+            c.fill(x + v % 10, y + v % 12, 6, 1, 0xdbe6f8)
+            c.fill(x + v * 3 % 12, y + v * 7 % 14, 4, 1, 0xffffff)
+            if g.tile(tx.to_u64(), (ty + 1).to_u64()) == 'K' {
+                for i in 0..4i64 { let d = 2 + speck(tx + i, ty, 4); c.fill(x + i * 4, y + 16 - d, 4, d, 0xb4cbee) }
+            }
+            if t == 'V' {
+                c.fill(x, y, 16, 16, 0xffe9a0)
+                for i in 0..4i64 { c.fill(x, y + i * 4, 16, 1, if (time / 10 + i) % 4 == 0 { 0xffffff } else { 0xe0a830 }) }
+            }
+            return
+        }
         'x' | 'c' | 'l' => {
             if t == 'x' {
                 let open_below = g.tile(tx.to_u64(), (ty + 1).to_u64()) is 'c' | 'l' | 'O'
@@ -317,13 +392,14 @@ fn draw_tile(g: Game, mut c: Canvas, t: u8, tx: i64, ty: i64, x: i64, y: i64) {
             c.fill(x + shift % 11, y + 4, 5, 1, 0x6ab0e8)
             c.fill(x + (shift + 7) % 12, y + 11, 4, 1, 0x4a90d0)
         }
-        '^' => {
+        '^' | 'Y' => {
             c.fill(x, y, 16, 16, 0x4a1c22)
             for i in 0..4i64 {
                 c.fill(x, y + i * 4, 7, 3, 0xa03c30)
                 c.fill(x + 8, y + i * 4, 7, 3, if i % 2 == 0 { 0xb84a36 } else { 0x8c3230 })
             }
-            if g.tile(tx.to_u64(), (ty + 1).to_u64()) != '^' {
+            if t == 'Y' { c.tint(x, y, 16, 16, 0xffe070, (60 + time / 12 % 5 * 22).to_u32()) }
+            if g.tile(tx.to_u64(), (ty + 1).to_u64()) != '^' && t != 'Y' {
                 for i in 0..8i64 {
                     let h = 3 + (time / 6 + i * 5 + v) % 7
                     c.fill(x + i * 2, y + 15 - h, 2, h, 0xff7a28)
@@ -380,7 +456,7 @@ fn draw_person(mut c: Canvas, look: u64, x: i64, y: i64, face: Button, foot: u64
 }
 
 fn draw_world(g: Game, mut c: Canvas) {
-    c.fill(0, 0, 320, 208, if g.map == CAVE { 0x1c1a2c } else { 0x1f5a34 })
+    c.fill(0, 0, 320, 208, if g.map == CAVE || g.map == LAIR { 0x1c1a2c } else { 0x1f5a34 })
     let done = (STRIDE - g.stride).to_i64()
     let whole = STRIDE.to_i64()
     let px = if g.stride == 0 { g.x.to_i64() * 16 } else { g.from_x.to_i64() * 16 + (g.x.to_i64() - g.from_x.to_i64()) * 16 * done / whole }
@@ -445,6 +521,13 @@ fn draw_world(g: Game, mut c: Canvas) {
                 if far > 40 { c.tint(x * 4, y * 4, 4, 4, 0x070610, std.num.min(far - 40, 190).to_u32()) }
             }
         }
+    }
+    if g.map == LAIR {
+        let sign = "HIGH-VALUE ASSET. DO NOT REORG."
+        let w = c.text_width(sign)
+        c.fill(160 - w / 2 - 6, 27 - cam_y, w + 12, 15, 0x7ee89a)
+        c.fill(160 - w / 2 - 5, 28 - cam_y, w + 10, 13, 0x0c140f)
+        c.text_mid(31 - cam_y, sign, 0x7ee89a)
     }
     if g.banner > 0 && g.scene == .World {
         let name = map_name(g.map)
@@ -573,7 +656,7 @@ fn draw_foe(g: Game, mut c: Canvas, i: u64) {
     if f.hp <= 0 && f.flash == 0 { return }
     let art = foe_art(f.kind)
     let (cx, foot) = foe_spot(g.battle, i)
-    let size: i64 = if f.kind == KING { 3 } else { 2 }
+    let size: i64 = if (f.kind == KING || f.kind == ROBBS) { 3 } else { 2 }
     let w = art[0].len().to_i64() * 2 * size
     let h = art.len().to_i64() * size
     let acting = g.battle.actor is .Some(o) && !o.hero && o.who == i && g.battle.wait > 24
@@ -582,8 +665,8 @@ fn draw_foe(g: Game, mut c: Canvas, i: u64) {
     let beat = (g.time / 10 + i * 3) % 6
     let bob = if floats { (if beat > 3 { 6 - beat } else { beat }).to_i64() + 8 } else if beat < 3 { 0 } else { 1 }
     let x = cx - w / 2 + hop
-    let y = foot + 24 - h - bob + (if f.kind == KING { 30 } else { 0 })
-    let ground = foot + 24 + (if f.kind == KING { 30 } else { 0 })
+    let y = foot + 24 - h - bob + (if (f.kind == KING || f.kind == ROBBS) { 30 } else { 0 })
+    let ground = foot + 24 + (if (f.kind == KING || f.kind == ROBBS) { 30 } else { 0 })
     c.tint(cx - w / 3 + hop, ground - 3, w * 2 / 3, 5, 0x05060f, 110)
     let wash: u32 = if f.hp <= 0 { 0xff3040 } else if f.flash > 0 { 0xffffff } else if g.battle.enraged { 0xff3020 } else { 0 }
     let amount: u32 = if f.hp <= 0 { 200 } else if f.flash / 4 % 2 == 1 { 200 } else if f.flash == 0 && g.battle.enraged { 45 } else { 0 }
@@ -687,10 +770,11 @@ fn draw_fx(g: Game, mut c: Canvas, f: Fx) {
 }
 
 fn draw_battle(g: Game, mut c: Canvas) {
-    if g.map == CAVE || g.map == HQ { vault(g, mut c) } else { landscape(g, mut c) }
+    if g.map == CAVE || g.map == HQ || g.map == LAIR { vault(g, mut c) } else { landscape(g, mut c) }
     for i in 0..g.battle.foes.len() { draw_foe(g, mut c, g.battle.foes.len() - 1 - i) }
     for i in 0..g.party.len() { draw_party_member(g, mut c, i) }
     for f in g.battle.fx { draw_fx(g, mut c, f) }
+    if g.battle.actor is .Some(o) && g.battle.wait > 0 { if o.act is .Summon { id } { draw_summon(g, mut c, id) } }
     for p in g.battle.pops {
         let (x, y) = if p.hero { let (hx, hy) = hero_spot(g, p.who); (hx + 12, hy) } else { let (fx, fy) = foe_spot(g.battle, p.who); (fx, fy - 12) }
         let rise = std.num.min(p.age.to_i64(), 16)
@@ -705,6 +789,37 @@ fn draw_battle(g: Game, mut c: Canvas) {
         c.fill(142, 11, 100 * g.battle.foes[0].hp / g.battle.foes[0].max_hp, 5, RED)
     }
     draw_battle_panel(g, mut c)
+}
+
+/// A friend arrives, very large.
+fn draw_summon(g: Game, mut c: Canvas, id: u64) {
+    let t = 130 - std.num.min(g.battle.wait, 130).to_i64()
+    let glow: u32 = if id == 0 { 0x40ff90 } else { 0xffd24a }
+    c.tint(0, 0, 320, 140, if id == 0 { 0x04140c } else { 0x2a1c50 }, 130)
+    if id == 0 {
+        // Log lines, scrolling faster than anyone but him can read.
+        for i in 0..40i64 {
+            let x = i * 8
+            let y = (speck(i, 3, 140) + t * (1 + speck(i, 5, 3))) % 140
+            c.tint(x, y - 14, 4, 14, 0x40ff90, 70)
+            c.fill(x, y, 4, 3, 0xb0ffd0)
+        }
+    } else {
+        for i in 0..9i64 { c.tint(16 + i * 36 - t / 6, 0, 10 + i % 3 * 6, 140, 0xffe9a0, 60) }
+    }
+    let drop = std.num.min(t * 3, 44)
+    let x: i64 = 136
+    let y = drop + 4
+    c.tint(x - 12, 0, 72, 140, glow, 70)
+    if id == 1 {
+        for i in 0..9i64 {
+            c.fill(x - 6 - i * 4, y + 34 - i * 3 - (t / 8 % 2), 5, 30 - i * 2, if i % 2 == 0 { 0xffffff } else { 0xe4ecff })
+            c.fill(x + 49 + i * 4, y + 34 - i * 3 - (t / 8 % 2), 5, 30 - i * 2, if i % 2 == 0 { 0xffffff } else { 0xe4ecff })
+        }
+        c.fill(x + 4, y - 9, 40, 3, 0xffe27a)
+        c.fill(x + 4, y - 4, 40, 2, 0xe0a830)
+    }
+    c.sprite(person_front(), x, y, Stamp { look: if id == 0 { 17 } else { 20 }, half: true, scale: 4 })
 }
 
 /// Break a message in two at the space nearest its middle, if it is too wide.
@@ -728,7 +843,7 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
     for i in 0..g.party.len() {
         let h = g.party[i]
         let y = 149 + i.to_i64() * 18
-        let active = b is .Command | .Skills | .Items | .PickFoe | .PickAlly && g.battle.turn == i
+        let active = b is .Command | .Skills | .Items | .Summons | .PickFoe | .PickAlly && g.battle.turn == i
         let _ = c.text(148, y, g.who(h.kind), if h.hp <= 0 { RED } else if active { GOLD } else { CREAM })
         let low = h.hp * 4 < h.max_hp
         c.text_right(242, y, "${h.hp}/${h.max_hp}", if low { RED } else { CREAM })
@@ -738,9 +853,10 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
     }
     match b {
         .Command => {
-            let names = ["Attack", "Skill", "Item", "Run"]
-            for i in 0..4 {
-                let y = 148 + i.to_i64() * 13
+            let names: Vec<str> = ["Attack", "Skill", "Item", "Run"]
+            let step: i64 = if g.friends().len() > 0 { names.push("Summon"); 11 } else { 13 }
+            for i in 0..names.len() {
+                let y = 148 + i.to_i64() * step
                 let _ = c.text(26, y, names[i], if g.battle.cursor == i { GOLD } else { CREAM })
                 if g.battle.cursor == i { pointer(g, mut c, 14, y) }
             }
@@ -756,6 +872,16 @@ fn draw_battle_panel(g: Game, mut c: Canvas) {
                 c.text_right(126, y, "${s.cost} BW", color)
                 if g.battle.list == i { pointer(g, mut c, 14, y) }
             }
+        }
+        .Summons => {
+            let who = g.friends()
+            for i in 0..who.len() {
+                let y = 148 + i.to_i64() * 13
+                let used = g.is_called(who[i])
+                let _ = c.text(26, y, friend_name(who[i]), if used { DIM } else if g.battle.list == i { GOLD } else { CREAM })
+                if g.battle.list == i { pointer(g, mut c, 14, y) }
+            }
+            let _ = c.text(14, 190, "Once per battle", DIM)
         }
         .Items => for i in 0..3 {
             let y = 148 + i.to_i64() * 13

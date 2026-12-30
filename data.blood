@@ -33,6 +33,10 @@ pub const GLOOM: u64 = 4
 pub const WISP: u64 = 5
 pub const JALLEN: u64 = 6
 pub const KING: u64 = 7
+/// The impossible thing Doom Hines asked for.
+pub const SOLUTION: u64 = 8
+/// Jon Robsalot, who wants NetOps for Engineering.
+pub const ROBBS: u64 = 9
 pub const JALLENS: u64 = 6
 
 pub fn foe_name(kind: u64) -> str {
@@ -44,6 +48,8 @@ pub fn foe_name(kind: u64) -> str {
         4 => "Broadcast Storm"
         5 => "Change Request"
         6 => "Jallen"
+        8 => "The Solution"
+        9 => "Jon Robsalot"
         _ => "BHA Leadership"
     }
 }
@@ -58,6 +64,8 @@ pub fn foe_move(kind: u64, n: u64) -> str {
         4 => if n == 0 { "WHO HAS 10.0.0.1? TELL EVERYONE!" } else { "Somebody looped a switch!" }
         5 => if n == 0 { "It needs one more signature!" } else { "Returned: wrong version of the form!" }
         6 => if n == 0 { "It's only temporary! (Since 2009.)" } else { "Source any! Destination any! Regret any!" }
+        8 => if n == 0 { "Now it also needs to be blockchain!" } else { "It has nine dashboards! None of them load!" }
+        9 => if n == 0 { "He robs you of two switches and a headcount!" } else { "Your team is MY team now! See the org chart!" }
         _ => if n == 0 { "Can we get that in a slide?" } else { "Let's circle back. Into your face." }
     }
 }
@@ -71,6 +79,8 @@ pub fn make_foe(kind: u64) -> Foe {
         4 => foe(kind, 34, 18, 5, 13, 22, 17, .Ice)
         5 => foe(kind, 38, 16, 6, 9, 23, 18, .Fire)
         6 => foe(kind, 100, 13, 5, 7, 26, 40, .Holy)
+        8 => foe(kind, 300, 15, 5, 6, 60, 80, .Fire)
+        9 => foe(kind, 850, 23, 9, 10, 120, 200, .Thunder)
         _ => foe(kind, 1700, 28, 11, 11, 300, 500, .Holy)
     }
 }
@@ -290,15 +300,20 @@ pub const TOWN: u64 = 0
 pub const FIELD: u64 = 1
 pub const CAVE: u64 = 2
 pub const HQ: u64 = 3
+/// The hidden office behind a rack that is not really there.
+pub const LAIR: u64 = 4
+/// Where Spencer Heaven automates things, behind a firewall that does not burn.
+pub const HEAVEN: u64 = 5
 
 pub fn map_name(id: u64) -> str {
-    match id { 0 => "Fort Uptime", 1 => "The DMZ", 2 => "Core Data Center", _ => "Headquarters" }
+    match id { 0 => "Fort Uptime", 1 => "The DMZ", 2 => "Core Data Center", 4 => "/home/ghoulsby", 5 => "Cloud Nine (on-prem)", _ => "Headquarters" }
 }
 
 /// `#` tree, `.` grass, `,` tangled cables, `=` path, `~` water, `B` bridge, `^` firewall,
 /// `H` roof, `h` wall, `w` window, `D` door, `f` flower, `s` help desk, `O` data center door,
 /// `x` server rack, `c` raised floor, `l` very busy rack, `W` panelling, `r` carpet,
-/// `P` a potted plant, `E` the way out.
+/// `Z` a rack you can walk through, `Y` a firewall you can walk through, `k` cloud,
+/// `K` open sky, `V` a golden gate, `P` a potted plant, `E` the way out.
 pub fn map_rows(id: u64) -> Vec<str> {
     match id {
         0 => [
@@ -325,7 +340,7 @@ pub fn map_rows(id: u64) -> Vec<str> {
             "#######=#######~~^^^^^^^^^^^^^^#",
             "#......=......#~~^^^^^^^O^^^^^^#",
             "#..,,..=..,,..#~~^^^....=..^^^^#",
-            "#.,,,,.=.,,,,..~~^^.....=....^^#",
+            "#.,,,,.=.,,,,..~~^^.....=....^Y#",
             "#.,,,,.=.,,,,..~~..,,,,.=.,,,..#",
             "#..,,..=..,,...~~..,,,,.=.,,,,.#",
             "#......=.......~~...,,..=..,,..#",
@@ -362,10 +377,42 @@ pub fn map_rows(id: u64) -> Vec<str> {
             "xxxccxxxxxcccccccxxxxccxxxxx",
             "xxxccccccccccccccccccccxxxxx",
             "xxxxxxxxxxcclccccxxxxxxxxxxx",
-            "xxxxxxxxxxxxcccxxxxxxxxxxxxx",
-            "xxxxxxxxxxxxxcxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxccxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxcZxxxxxxxxxxxxx",
             "xxxxxxxxxxxxxOxxxxxxxxxxxxxx",
             "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        ]
+        4 => [
+            "xxxxxxxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxx",
+            "xxxxxlcccccccclxxxxx",
+            "xxxxxccccccccccxxxxx",
+            "xxxxxccccccccccxxxxx",
+            "xxxxxccccccccccxxxxx",
+            "xxxxxlcccccccclxxxxx",
+            "xxxxxxxxccccxxxxxxxx",
+            "xxxxxxxxxccxxxxxxxxx",
+            "xxxxxxxxxOOxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxx",
+            "xxxxxxxxxxxxxxxxxxxx",
+        ]
+        5 => [
+            "KKKKKKKKKKKKKKKKKKKK",
+            "KKKKKKKKKKKKKKKKKKKK",
+            "KKKKKKKkkkkkkKKKKKKK",
+            "KKKKKkkkkkkkkkkKKKKK",
+            "KKKKkkkkkkkkkkkkKKKK",
+            "KKKKkkkkkkkkkkkkKKKK",
+            "KKKKKkkkkkkkkkkKKKKK",
+            "KKKKKKKkkkkkkKKKKKKK",
+            "KKKKKKKKKkkKKKKKKKKK",
+            "KKKKKKKKKkkKKKKKKKKK",
+            "KKKKKKKKKVVKKKKKKKKK",
+            "KKKKKKKKKKKKKKKKKKKK",
+            "KKKKKKKKKKKKKKKKKKKK",
+            "KKKKKKKKKKKKKKKKKKKK",
         ]
         _ => [
             "WWWWWWWWWWWWWWWWWWWW",
@@ -388,11 +435,13 @@ pub fn map_rows(id: u64) -> Vec<str> {
 }
 
 pub fn solid(t: u8) -> bool {
-    match t { '#' | '~' | '^' | 'H' | 'h' | 'w' | 'D' | 's' | 'x' | 'l' | 'W' | 'P' => true, _ => false }
+    match t { '#' | '~' | '^' | 'H' | 'h' | 'w' | 'D' | 's' | 'x' | 'l' | 'W' | 'P' | 'K' => true, _ => false }
 }
 
 /// People and things that stand on a map tile. `look` 10 is a backup disk, 11
-/// Leadership, 12 the kiosk, 13 a Jallen, 14 Re-Pete, 15 Stevenimbus.
+/// Leadership, 12 the kiosk, 13 a Jallen, 14 Re-Pete, 15 Stevenimbus,
+/// 16 Doom Hines, 17 Daemon Ghoulsby, 18 Jon Robsalot, 19 a penguin,
+/// 20 Spencer Heaven.
 @derive(Copy)
 pub struct Npc { map: u64, x: u64, y: u64, id: u64, look: u64 }
 
@@ -417,6 +466,11 @@ pub fn npcs() -> Vec<Npc> {
         Npc { map: CAVE, x: 4, y: 8, id: 13, look: 13 },
         Npc { map: CAVE, x: 24, y: 8, id: 14, look: 13 },
         Npc { map: CAVE, x: 14, y: 2, id: 15, look: 13 },
+        Npc { map: LAIR, x: 9, y: 4, id: 18, look: 17 },
+        Npc { map: LAIR, x: 12, y: 5, id: 19, look: 19 },
+        Npc { map: HEAVEN, x: 9, y: 4, id: 22, look: 20 },
+        Npc { map: CAVE, x: 13, y: 16, id: 20, look: 16 },
+        Npc { map: TOWN, x: 19, y: 5, id: 21, look: 18 },
     ]
 }
 

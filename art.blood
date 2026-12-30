@@ -131,6 +131,10 @@ priv fn ink(look: u64, ch: u8) -> u32 {
         6 => (0xc8452e, 0xf08a2a, 0x7a3a5a, 0xffffff)
         14 => (0x2c7a3a, 0x8a3a9a, 0x5a2468, 0xf0c050)
         15 => (0xe8d9a0, 0xf4f8ff, 0x9ac4f0, 0xffd24a)
+        16 => (0x24202c, 0x3a1a3e, 0x1e0e26, 0xe03040)
+        17 => (0x4a3222, 0x2a3a34, 0x18241f, 0x62e08a)
+        20 => (0x6a4426, 0xfffdf4, 0xe6d8a8, 0xffd24a)
+        18 => (0xf2c02e, 0xf07a22, 0x3a4456, 0xf4f0c0)
         _ => (0x33302e, 0x777777, 0x444444, 0xffffff)
     }
     match ch {
@@ -205,6 +209,8 @@ pub fn weapon(kind: u64) -> Vec<str> {
 pub fn foe_art(kind: u64) -> Vec<str> {
     match kind {
         0 => ["......oooooo", "......owwwww", "......owooow", "......owwwww", "..oooooooooo", ".oKKKKKKKKKK", ".okkkkkkkkkk", ".okkwwwkkkkk", ".okkweekkkkk", ".okkweekkkkk", ".okkkkkkkkkk", ".okkoooooooo", ".okkowwwwwww", ".okkkowwwwww", ".oKKKowrrwrr", "..ooooowwwww", ".....owooooo", ".....owwwwww", ".....ooooooo"]
+        8 => ["..oooooooooo", ".oKKKKKKKKKK", ".oKwwwwwwwww", ".oKwrrrwwwww", ".oKwrwrAAAAA", ".oKwrrrwwwww", ".oKwwAwwoooo", ".oKwwAwwowwe", ".oKwwAwwowwe", ".oKyyyywoooo", ".oKyyyywwwww", ".oKwwnwwwwww", ".oKwwnwmmmmm", ".oKwwnwmbmbm", ".oKwwwwmmmmm", ".oKKKKKKKKKK", "..oooooooooo", "...oKo......", "..oKo.......", "..oo........"]
+        9 => ["......oooooo", ".....oyyyyyy", "....oyyywwww", "...oyyyyyyyy", "..oooooooooo", "....oSSSSSSS", "....oSoooSSS", "....oSwweSSS", "....oSSSSSSS", "....oSSmmmmm", ".....oSSSSSS", "..oooooooooo", ".oRRoCCCCCww", "oRRoCCCCCCwr", "oRRoCCCCCCCr", "oRRoSoCCCCCr", "oRRoSoDDDDDD", ".oRo.oDDDooo", "..oo.oDDo...", ".....oBBo...", ".....oooo..."]
         1 => ["......oooooo", "....ooiiiiii", "...oiiiiiiii", "..oiiiiiiiii", "..oiiieeiiii", "..oiiieeiiii", "..oiiieeiiii", "..oiiiiiiiii", "ooaiiiiiieee", "oiaiiiiiieee", ".oaaiiiiiiee", "..oaaiiiiiii", "..oaaaiiiiii", "..oaaaaiiiii", "..oaaooaaiia", "..oao..oaaoa", "...o....oo.o"]
         2 => ["..oooooooooo", ".oKooooooooo", ".oKoAAAAAAAA", ".oKoAwwwAAAA", ".oKoAweeAAAA", ".oKoAweeAAAA", ".oKoAAAAAAAA", ".oKoAAAAAwww", ".oKoAAAAwwAA", ".oKooooooooo", ".oKKKKKKKKKK", "okkkkkkkkkkk", "okoookoookoo", "okkkkkkkkkkk", "okkoooookkkk", "oooooooooooo"]
         3 => ["..oooooooooo", "..onnnnnnnnn", "..ongggggggg", "..onoooooooo", "..ongggggggg", "..ongwwwgggg", "..ongwrwgggg", "..ongwwwgggg", "..ongggggggg", "ooongmwmwmwm", "ogongmmmmmmm", "oggogggggggg", ".oggnggggggg", "..oonggggzgg", "...ongggggzz", "...onnnnnnnn", "...ooggooooo", "....oggo....", "....oooo...."]

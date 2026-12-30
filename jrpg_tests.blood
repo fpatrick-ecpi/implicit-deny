@@ -11,21 +11,24 @@ fn ready() -> Game {
 fn run_ticks(mut g: Game, n: u64, held: Option<Button>) { for i in 0..n { g.tick(held) } }
 
 test "every map row is the same width" {
-    for id in 0..4 {
+    for id in 0..6 {
         let rows = map_rows(id)
         for r in rows { assert r.len() == rows[0].len() }
     }
 }
 
 test "everyone and every chest can be reached on foot" {
-    let starts: [(u64, u64); 4] = [(11, 12), (7, 2), (13, 17), (9, 12)]
+    let starts: [(u64, u64); 6] = [(11, 12), (7, 2), (13, 17), (9, 12), (9, 9), (9, 9)]
     for n in npcs() {
         let g = ready()
+        g.beat_doom = n.id != 20
         g.go(n.map, starts[n.map].0, starts[n.map].1)
-        assert jrpg.bot.route(g, n.x, n.y, true).is_some()
+        // Doom Hines stands right in front of the way in.
+        assert n.id == 20 || jrpg.bot.route(g, n.x, n.y, true).is_some()
     }
     for c in chests() {
         let g = ready()
+        g.beat_doom = true
         g.go(c.map, starts[c.map].0, starts[c.map].1)
         assert jrpg.bot.route(g, c.x, c.y, true).is_some()
     }
@@ -335,4 +338,92 @@ test "hardcore never saves, even after starting over" {
     g.time = 100
     g.press(.Ok)
     assert g.scene == .Title && g.hardcore
+}
+
+test "Daemon Ghoulsby is hidden behind the first rack, and helps for good" {
+    let g = ready()
+    g.go(CAVE, 13, 17)
+    run_ticks(mut g, 60, .Some(.Right))
+    assert g.map == LAIR
+    g.go(LAIR, 9, 5)
+    g.fade = 0
+    g.party[0].hp = 1
+    g.face = .Up
+    let lv = g.party[1].lv
+    g.press(.Ok)
+    assert g.scene == .Talk && g.party[1].lv == lv + 1 && g.party[0].hp == g.party[0].max_hp
+    let foe = make_foe(KING)
+    g.start_battle([foe], true)
+    assert g.battle.foes[0].hp == foe.max_hp * 4 / 5
+    g.scene = .World
+    g.go(LAIR, 9, 9)
+    run_ticks(mut g, 30, .Some(.Down))
+    assert g.map == CAVE && g.x == 13 && g.y == 17
+}
+
+test "Doom Hines guards the data center and Jon Robsalot guards the door" {
+    let g = ready()
+    g.go(CAVE, 13, 17)
+    assert g.blocked(13, 16)
+    g.start_battle([make_foe(SOLUTION)], false)
+    beat(mut g)
+    assert g.beat_doom && !g.blocked(13, 16) && !g.won
+    g.go(TOWN, 19, 6)
+    assert !g.blocked(19, 5)
+    g.briefed = true
+    assert g.blocked(19, 5)
+    g.start_battle([make_foe(ROBBS)], false)
+    beat(mut g)
+    assert g.beat_robbs && !g.blocked(19, 5) && !g.won
+    let .Some(back) = unpack(pack(g)) else { assert false; return }
+    assert back.beat_doom && back.beat_robbs && back.daemon == 0 && back.spencer == 0
+}
+
+fn beat(mut g: Game) {
+    g.battle.foes[0].hp = 0
+    g.battle.phase = .Acting
+    run_ticks(mut g, 200, .None)
+    g.press(.Ok)
+}
+
+test "Spencer Heaven waits behind a firewall that does not burn" {
+    let g = ready()
+    g.go(FIELD, 30, 5)
+    run_ticks(mut g, 40, .Some(.Up))
+    assert g.map == HEAVEN
+    g.go(HEAVEN, 9, 5)
+    g.fade = 0
+    g.face = .Up
+    assert g.friends().len() == 0
+    g.press(.Ok)
+    assert g.friends().len() == 1 && g.friends()[0] == 1
+}
+
+test "a friend can be summoned once a battle, and Spencer revives everyone" {
+    let g = ready()
+    let foe = make_foe(KING)
+    foe.atk = 1
+    g.start_battle([foe], true)
+    run_ticks(mut g, 70, .None)
+    // Nobody to call yet: the menu wraps from Run back to Attack.
+    for i in 0..4 { g.press(.Down) }
+    assert g.battle.cursor == 0
+    g.daemon = 1
+    g.spencer = 1
+    g.party[1].hp = 0
+    for i in 0..4 { g.press(.Down) }
+    g.press(.Ok)
+    assert g.battle.phase == .Summons
+    g.press(.Down)
+    g.press(.Ok)
+    let was = g.battle.foes[0].hp
+    run_ticks(mut g, 400, .None)
+    assert g.battle.called[1] && !g.battle.called[0]
+    assert g.battle.foes[0].hp < was && g.party[1].hp > 0
+    assert g.battle.phase == .Command
+    for i in 0..4 { g.press(.Down) }
+    g.press(.Ok)
+    g.press(.Down)
+    g.press(.Ok)
+    assert g.battle.phase == .Summons
 }

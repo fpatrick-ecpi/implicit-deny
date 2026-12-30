@@ -16,10 +16,12 @@ pub fn theme(g: Game) -> u64 {
     if g.scene == .Title { return TITLE }
     if g.scene == .Ending || g.won { return DAWN }
     if g.scene == .Battle {
+        if g.battle.foes.len() > 0 && g.battle.foes[0].kind >= SOLUTION { return THRONE }
         if g.battle.boss { return if g.battle.enraged { FURY } else { THRONE } }
         return FIGHT
     }
     if g.map == HQ { return TITLE }
+    if g.map == LAIR || g.map == HEAVEN { return DAWN }
     1 + g.map
 }
 

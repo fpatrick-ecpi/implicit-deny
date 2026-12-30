@@ -53,6 +53,38 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     snap(w, mut c, "f-datacenter")?
     at(mut w, jrpg.HQ, 9, 4)
     snap(w, mut c, "g-hq")?
+    at(mut w, jrpg.LAIR, 9, 6)
+    snap(w, mut c, "o-lair")?
+    at(mut w, jrpg.CAVE, 13, 17)
+    snap(w, mut c, "p-doom")?
+    w.briefed = true
+    at(mut w, jrpg.TOWN, 18, 7)
+    snap(w, mut c, "q-robbs")?
+    w.map = jrpg.CAVE
+    fight(mut w, [8], false)
+    snap(w, mut c, "r-solution")?
+    w.map = jrpg.TOWN
+    fight(mut w, [9], false)
+    snap(w, mut c, "s-robbs-fight")?
+    w.daemon = 1
+    w.spencer = 1
+    at(mut w, jrpg.HEAVEN, 9, 6)
+    snap(w, mut c, "t-heaven")?
+    at(mut w, jrpg.FIELD, 30, 6)
+    snap(w, mut c, "u-fire")?
+    w.map = jrpg.CAVE
+    for id in 0..2 {
+        fight(mut w, [8], false)
+        for i in 0..4 { w.press(.Down) }
+        if id == 0 { snap(w, mut c, "v-menu")? }
+        w.press(.Ok)
+        if id == 0 { snap(w, mut c, "w-list")? }
+        if id == 1 { w.press(.Down) }
+        w.press(.Ok)
+        while w.battle.phase != .Acting && w.battle.phase != .Won { w.press(.Ok) }
+        for i in 0..400 { if w.battle.wait < 90 || w.battle.wait > 110 || !w.battle.called[id] { w.tick(.None) } }
+        snap(w, mut c, "x-summon$id")?
+    }
     w.scene = .Quiz
     snap(w, mut c, "h-quiz")?
     w.party.push(jrpg.make_hero(2))

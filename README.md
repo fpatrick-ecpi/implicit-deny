@@ -37,6 +37,8 @@ Start by finding Eddy Chapstick, up the path on the right. The floppy disks heal
 
 Losing a fight gets the whole team promoted, so nobody stays stuck.
 
+Two very helpful people are hidden in the world. Find them and you can summon them, once in each battle. If a wall looks odd, walk into it.
+
 ## In a browser
 
 `./make-web.sh` builds `site/game.wasm`. Serve the `site` folder with any web server. It works with a keyboard or on a phone.
